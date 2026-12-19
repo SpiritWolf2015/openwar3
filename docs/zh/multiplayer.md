@@ -434,6 +434,8 @@ ping 探测也随之改变：**客户端**只探测主机，因为每条指令�
 
 ### 有玩家掉线
 
+<a id="a-player-who-drops"></a>
+
 离开一局有两种方式，且是刻意区分的。**主动选择**离开的玩家 —— Quit、End Game、Exit Program、
 关窗口或标签页、Alt+F4 —— 走时说 `leave`，立即消失：`peer-leave`、地图自己的
 `EVENT_PLAYER_LEAVE`，1v1 里还有对方的胜利。关窗口会被桌面外壳扣住，直到页面把话说完
