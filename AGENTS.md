@@ -1,8 +1,56 @@
 # AGENTS.md — working guide for OpenWar3
 
 OpenWar3 is a browser-first, asset-compatible re-creation of the **Warcraft III (TFT 1.30.4)** engine in TypeScript.
+1.30.4 is the build the engine is WRITTEN against and the numbers every install is normalised to, but every
+measured classic build from 1.17 to 1.31.1 is accepted and normalised to it (see
+[`docs/versions.md`](docs/versions.md) and the prime directive below); 1.29 is the recommended install.
 See [`README.md`](./README.md) and [`OpenWar3_PLAN.md`](./OpenWar3_PLAN.md) for scope; this file is the standing
 guidance for how to build here.
+
+## Architecture at a glance
+
+**One engine, three shells.** `src/` is a Vite browser app (`src/main.ts` is the entry); `pnpm build`
+produces `dist/`, which the browser dev server, the Electron desktop app (`electron/main.mjs`) and the
+Capacitor Android WebView (`android/`) all load. The page reaches its shell through `window.ow3native` —
+the Electron preload/main implements it and the Android Java plugin is a SECOND implementation — for the
+install picker, local HTTP server, LAN, voice, updates and the app's private data directory. Around the
+engine: `server/` is the multiplayer relay, `replays-server/` the replay service, `web/` the React landing
+page (hard-linking [`packages/ui`](packages/ui/README.md)), `tools/` the test/build scripts and their
+`tsconfig.*.json`, `docs/` one deep-dive per subsystem, `patches/` the pnpm-patched dependencies,
+`packaging/` the installer resources, `public/` and `art/` the shipped art, and `Warcraft III/` the
+gitignored local install with its `ExtractedData/`.
+
+**Where things live in `src/`:** simulation in `src/sim/`, game glue in `src/game/` (`rts.ts`),
+rendering and the command card in `src/render/` (`mapViewer.ts`), the HUD in `src/ui/` (`hud.ts`), data
+tables in `src/data/`, audio in `src/audio/`, the AIs in `src/ai/`, the virtual file system (CASC/MPQ) in
+`src/vfs/`, and styles in `src/style.css`. Alongside them: `src/jass/` (the trigger/JASS VM),
+`src/compat/` (newer World Editor map formats), `src/net/` (direct link, LAN, replay events),
+`src/world/`, `src/video/`, `src/voice/`, `src/platform/`, `src/overrides/` (UI the 2003 FDF has no
+frame for), `src/fallback/` (our own remake art), `src/patches/` (version normalisation and patch
+overlays), `src/dev/`, `src/assets/`.
+
+**The shape that spans files:**
+- **Zero shipped assets.** Game files are read only from the player's own install at runtime.
+  `src/vfs/` mounts the 1.30.4 CASC store (or a legacy MPQ-era install) by archive order and tileset
+  overlay; `src/patches/normalize/` turns older and newer builds INTO 1.30.4's numbers;
+  `src/vfs/edition.ts` + `src/data/edition.ts` lay the 2×2 RoC/TFT data sets over lookups; and the patch
+  chain ([`docs/patches.md`](docs/patches.md)) goes over that. Art a later patch added is derived
+  (`src/vfs/derivedArt.ts`) or falls back to `src/fallback/art/`.
+- **A deterministic sim under everything.** `src/sim/` steps the world (a paused world's clock is
+  `wdt`, not the frame's `dt`); `src/game/rts.ts` is the glue; a map's own script runs in the JASS VM in
+  `src/jass/` (a Lua map's `fengari` state resolves `_G` into that same runtime); `src/render/` draws the
+  world and the command card, `src/ui/` the FDF-driven HUD.
+- **Replays, saves and multiplayer are three views of that determinism:** a `.o3r` replay is the match's
+  INPUTS re-simulated (`src/game/replay.ts`, `Authority`), a `.o3s` save is the object GRAPH under three
+  roots (`src/game/save/`), and multiplayer is host authority + snapshots over `src/net/` and the relay
+  ([`docs/multiplayer.md`](docs/multiplayer.md)).
+- **`mdx-m3-viewer` is patched, not forked** (`patches/mdx-m3-viewer@5.12.0.patch`): the viewer patch
+  carries the game's sound codecs, terrain culling hunks and later-format map parsers. After editing it,
+  restart the dev server and delete `node_modules/.vite`.
+
+The per-subsystem rules below say which `docs/*.md` to read before touching each of these;
+[`docs/README.md`](docs/README.md) indexes those docs and [`CONTRIBUTING.md`](CONTRIBUTING.md) is the
+full setup and check reference.
 
 ## Prime directive: match the original game, and use our sources to do it
 
@@ -97,6 +145,78 @@ data, or asset behaviour, **consult our sources** and cite what you used.
   Assets are read only from the user's own local install at runtime.
 
 ## Practical
+
+### Commands
+
+**Setup:** Node 24 (`.nvmrc`, `nvm use`; also `engines`) and pnpm 10.33.1 (`packageManager` —
+`corepack enable` picks it), then `pnpm install` (which installs the husky hooks). A Warcraft III
+install is needed only to run the game and the data-backed checks: put or symlink it at
+`Warcraft III/` (gitignored) and unpack its readable data once with `pnpm data:extract`
+(`--wc3-dir <path>` reads an install elsewhere). [`CONTRIBUTING.md`](CONTRIBUTING.md) has the full
+setup and the "Which checks need a Warcraft III install" table.
+
+```bash
+pnpm dev            # http://localhost:5173 — point it at your Warcraft III folder when asked
+pnpm dev:log        # same, but records every match to .logs/
+pnpm preview        # preview the built dist/
+pnpm build          # import-cycle check + tsc --noEmit + vite build
+pnpm app            # desktop app (needs pnpm build first); app:dev = OPENWAR3_DEV=1
+pnpm typecheck      # tsc over the app and the Node/tooling config
+pnpm cycles         # fails on any import cycle
+pnpm web:typecheck  # landing page (pnpm --dir web install first)
+pnpm test           # every check the checkout can run; skips the rest with a reason
+```
+
+**Suites** — the lists are in [`tools/tests.mjs`](tools/tests.mjs), run by
+[`tools/run-tests.mjs`](tools/run-tests.mjs); CI (`.github/workflows/ci.yml`) runs `pnpm test` on a
+checkout with no install:
+
+```bash
+pnpm sim:test       # simulation, AI, rendering helpers, data overlays, net, saves
+pnpm jass:test      # JASS / Lua trigger runtime
+pnpm relay:test     # multiplayer relay server + loopback
+pnpm app:test       # desktop shell's local server + LAN beacon (needs dist/, so build first)
+pnpm files:test     # map files (map-files-test.mjs)
+pnpm loopback:test  # two clients in one process over the real relay logic
+pnpm test:free      # relay sim jass --free
+```
+
+**A single test** — filter by words in the file name, or compile once and run one file directly:
+
+```bash
+node tools/run-tests.mjs sim pathing harvest   # only tests whose file name has one of the words
+node tools/run-tests.mjs sim jass --jobs 6     # six at a time
+node tools/run-tests.mjs sim jass --free       # exactly what CI runs, even with the data here
+node tools/run-tests.mjs sim --list            # the plan, without running it
+tsc -p tools/tsconfig.sim.json && node tools/sim-pathing-test.cjs       # sim-*/ai-* tests
+tsc -p tools/tsconfig.jass.json && node tools/jass-chat-test.cjs        # jass-* tests
+```
+
+**Data-backed and specialised checks** — most need the install and `pnpm data:extract` (the
+exception is `pnpm perf:report`, which reads the `.logs/` from `pnpm dev:log`); `pnpm test` skips
+the data-backed ones with a line saying why:
+
+```bash
+pnpm data:verify        # re-check src/data/gameplayConstants.ts against the unpacked data
+pnpm data:audit         # regenerates docs/abilities-audit.md (also the pre-commit hook)
+pnpm data:build         # build the data browser (data:browse opens it)
+pnpm casc:test          # the CASC mount itself against the local install
+pnpm versions:test      # re-prove version normalisation through the engine's own mount
+pnpm campaign:test
+pnpm map:compat:test
+pnpm patches:check
+pnpm jass:coverage
+pnpm w3g:coverage
+pnpm perf:report
+```
+
+There is **no lint script** — the checks are `pnpm typecheck` + `pnpm cycles` + `pnpm test`, plus the
+husky `pre-commit` audit and `commit-msg` attribution strip. A failing test does not stop the run:
+every test runs and the summary names each one that failed. New tests belong in `tools/tests.mjs`,
+with `data: true` if they read `Warcraft III/`; `node tools/test-plan-test.mjs` fails if a
+`tools/*-test.*` file is run by nothing.
+
+### Standing guidance
 
 - **Git workflow:** commit and push directly to `main` — do **not** create a branch or open a PR unless the developer
   explicitly asks for one. Still commit only when the change is done and verified (`pnpm typecheck` / in-browser as needed).
@@ -414,7 +534,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   on growth (`HeapProfiler.collectGarbage` over `webContents.debugger`).
 - **Layout:** sim in `src/sim/` (world, pathing, `spells.ts`), game glue in `src/game/rts.ts`, rendering + command card
   in `src/render/mapViewer.ts`, HUD DOM in `src/ui/hud.ts`, data tables in `src/data/` (units, techtree, `abilities.ts`),
-  audio in `src/audio/`, styles in `src/style.css`.
+  audio in `src/audio/`, the AIs in `src/ai/`, the virtual file system (CASC/MPQ) in `src/vfs/`, styles in
+  `src/style.css` — the same map `CONTRIBUTING.md`'s "Where things live" gives, with the full repo-wide
+  picture in [Architecture at a glance](#architecture-at-a-glance) above.
 - **UI kit:** [`packages/ui`](packages/ui/README.md) (`@openwar3/ui`) is the glue-screen look drawn from scratch
   (glue button, Human panel, tooltip, heading, loading bar) that BOTH the landing page (`web/`, React binding) and the
   game's load gate (`src/ui/gate.ts`, DOM binding) are built from, because that screen runs before any FrameDef can be

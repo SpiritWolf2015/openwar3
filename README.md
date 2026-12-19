@@ -1,5 +1,7 @@
 # OpenWar3
 
+English | [简体中文](README.zh-CN.md)
+
 <img src="public/demoscreens/game2.avif" width="800">
 <img src="public/demoscreens/game1.avif" width="800">
 
