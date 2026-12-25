@@ -55,6 +55,13 @@ export interface MapDestructible {
    *  `GetDestructableOccluderHeight`. 0 on an elevator: blizzard.j's GetElevatorHeight reads the
    *  lift's level back out of this number (`1 + occH / bj_CLIFFHEIGHT`), so it starts at level 1. */
   occH: number;
+  /** The clip the destructible was last told to play (`SetDestructableAnimation`, a kill, a
+   *  restore) — the pattern it was matched by, the SIM time it started at and whether it holds its
+   *  last frame. Only an ELEVATOR reads it back: its deck rides a bone those clips carry, and a
+   *  unit stands where the clip has put the deck (MapViewerScene.deckLift). Kept on the sim clock,
+   *  never the model's frame, so the floor a script reads (`GetLocationZ`) is the same on every
+   *  client and in a replay. */
+  clip?: { re: string; at: number; hold: boolean };
   /** `targType` verbatim — the weapon-target class this destructible presents. The stock data
    *  uses five: `tree` (27 types), `debris` (77), `wall` (15), `bridge` (100), `decoration` (28).
    *  It is matched against a weapon's own Targets Allowed, and that list really does name them:
@@ -98,6 +105,8 @@ export interface MapDestructible {
   invulnerable?: boolean;
   /** `RemoveDestructable` took it off the map: no longer enumerated, found or brought back. */
   removed?: boolean;
+  /** `ShowDestructable(d, false)`: not drawn, and still as solid as ever. */
+  hidden?: boolean;
   /** The SLK's `Name` — usually a `WESTRING_*` key into `UI\WorldEditStrings.txt`, resolved
    *  by the caller (GetDestructableName is the only thing that reads it). */
   name: string;

@@ -210,6 +210,18 @@ units on the brawl's 16 models and ≤0.001 on the stock heroes and buildings (t
 "How to verify a change here" below). A cross-fade between two clips still samples for itself, as
 it always did, so transitions are untouched.
 
+**The pose kernel.** Composing a bucket's skeleton no longer walks the model's nodes. Each clip of a
+model gets a flat PLAN once (`ow3ClipPlan`): the nodes the clip never moves are composed then, and a
+new pose runs only the moving ones, straight into the bone array (`ow3FillSkeleton`). The subtrees an
+instance redoes for itself (billboards, own clocks) sample only their moving channels. Key search is
+binary. `render-pose-kernel-test.cjs` holds it against the old walk (gap 0 on 27 models), and
+`__OW3_VIDEO__.noPoseKernel = true` puts the walk back for a measurement. In a 300-body Test of
+Balance fight on a GTX 1650 (alternate frames, one page) animation went from 5.8 / 5.7 / 7.4 ms to
+5.1 / 5.0 / 6.2, and with the GL state cache the fight went from 76 to 84 fps.
+
+Writing it found a fault upstream: an AXIS-billboarded node left the `w` of its scratch rotation as
+the last node had set it, so its facing depended on what was composed before it. It is set now.
+
 **Low's distance LOD.** Since the rate costs nothing either way, Low earns its place another way:
 a unit farther from the camera's focus than `POSE_LOD_RADIUS` × the camera distance (0.35, about
 the middle half of the screen) refreshes its pose at most every 1/15 s of its own clock and wears
@@ -528,14 +540,20 @@ What is OURS, each choice flagged in the file:
   and Y (a canopy is round). A prop the line only grazes stays solid, which is what "discreetly"
   asked for.
 - **Units only, and only ones this machine can SEE.** Buildings don't count, nor does anything in
-  the fog, in a mine or in a hold: a tree fading over an enemy in the fog would be a scout.
+  the fog, in a mine or in a hold: a tree fading over an enemy in the fog would be a scout. The SIM
+  says what a building is: a map-placed neutral one has no drawn footprint, and asked by that
+  Founders of the North's obelisk, standing in a fountain, kept the fountain faded for ever.
 - **A WALKABLE prop never occludes.** A bridge deck is under the unit standing on it.
 
 The fade does not ride the vertex colour. The fog pass, the harvest blink and a spell's target tint
 all rewrite that colour, and each would put a tree back solid mid-fade. So the viewer patch keeps a
 second per-instance multiplier, `ow3Fade` (modelinstance.js), which `isFaded()` and the SD batch's
-`u_instanceAlpha` both include. A faded prop therefore takes the existing ghosted-unit path:
-blended, with no depth write. The test runs at 20 Hz on a grid of the props' footprints, and
+`u_instanceAlpha` both include. A faded prop is drawn as ONE pane, after the translucent pass and
+the fog veil (`Scene.ow3RenderFadedProps`): its solid body goes into the depth buffer first, then it
+is blended over that. On the ghosted-unit path it used to take (blended, no depth write) everything
+authored INSIDE the prop came through, such as the square water planes in a fountain's stone, and
+the veil dimmed it a second time over its own fog tint. Drawn last, it hides nothing that glows
+behind it. The cost is a glow in FRONT of a faded prop, which the prop half covers. The test runs at 20 Hz on a grid of the props' footprints, and
 measured 0.04–0.07 ms per run with 30 units on Echo Isles' 2,278 occluders. It is on by default.
 A store written before it had a backend has its `occlusion` dropped once (the `occlusionOn` marker
 in `saveOptions`), because the OK button, the weak-GPU prompt and Low Performance Mode all wrote
@@ -555,7 +573,7 @@ the level from the instance's DEPTH, the distance the scene already computed to 
 and the shared-skeleton path are the authored ones at every level. Each level is simplified from
 the one before it, so a farther model never keeps more of its shape than a nearer one.
 
-Two guards keep a level from breaking a model in motion. Both were found on a custom campaign's
+Five guards keep a level from breaking a model. The first two were found on a custom campaign's
 Khadgar (Warcraft: the Beginning), whose cape went hollow and whose feet came and went as he walked:
 
 - **Binding seams are locked.** The bound is measured in the BIND POSE, but a unit is drawn
@@ -575,7 +593,20 @@ Khadgar (Warcraft: the Beginning), whose cape went hollow and whose feet came an
   Stand clip, so its far level could move a vertex 15 units, and its legs (about that thick)
   collapsed: a roof floating over the ground in the orc prologue. The first Stand clip's own
   extent (`Sequence.ow3Diagonal`) therefore CAPS the size; it never widens it.
-  `tools/render-model-lod-test.cjs` pins the tower's legs at the far level.
+  `tools/tests/render-model-lod-test.cjs` pins the tower's legs at the far level.
+- **A cut-out texture may not slide.** A collapse that keeps the shape still moves the picture on
+  it, and where the picture is cut out by its alpha that is a hole. Founders of the North's haystack
+  (`LOhb`) kept its outline and lost 36 % of what it draws, and it tore and healed as the camera
+  moved, because the level changes at the focus. So a geoset whose first layer is not opaque hands
+  over its texture coordinates, weighed by how many world units one unit of texture covers
+  (`texelDensity`), and the level's one tolerance holds the picture too. An opaque geoset does not:
+  a slide there only smears, and pricing it everywhere kept 96 % of all triangles at the far level.
+- **A level keeps 90 % of its geoset's surface** (`MIN_SURFACE`), or the level before is drawn. A
+  thin piece can collapse onto its own axis inside the bound, as the city buildings' timbers did.
+
+The last two were found by drawing 1,142 stock models at each level from the game's own angle and
+counting the pixels that went missing: 53 had a visible gap at the far level before, 4 after (rubble).
+The far level keeps 88 % of all triangles for it instead of 71 %, the near one 94 % instead of 88 %.
 
 | Level | Aim | Error bound | Where |
 |---|---|---|---|
@@ -590,7 +621,7 @@ is set on the world viewer only).
 is 372 triangles, a summer tree 53, and a Town Hall 3,220 over 36 geosets. An error bound that
 does not visibly move a silhouette therefore takes 10–40 % of the triangles and almost never a
 whole geoset. On Echo Isles with a crowd at the hall (77 models on screen, 24,418 triangles),
-Medium draws 96 % of the triangles and Low 80 %. This saves vertex work on the GPU and no draw
+Medium drew 96 % of the triangles and Low 80 %, before the last two guards took part of that back. This saves vertex work on the GPU and no draw
 calls. The CPU's share of drawing is per draw call, and the big CPU items are the node walk and the
 fog, so this is a rung for a weak GPU's vertex stage. Do not quote it as a frame-time win without
 measuring one.
@@ -736,7 +767,9 @@ Chromium refuses any cursor over 32 px whose rect reaches outside the viewport a
 next list entry, and the bottom inventory row sits ~5 px off the bottom edge. So
 `cursorImageValue` lists EDGE CROPS between the image and its ≤32 px twin, 8 px apart per side.
 Near an edge the cursor looks clipped rather than shrinking (63×53 → 45 → 37 → 29 approaching
-the bottom). To measure it, use Electron's `cursor-changed` in a **frameless** window: a framed
+the bottom). The plain gauntlet (`cursorValue`) goes through it too: with only the twin behind it,
+the hand dropped from 40 px to 32 along all four edges of the screen. An image up to 48 px has crops
+for the corners as well, so the shrunken twin is only ever seen on a bigger one. To measure it, use Electron's `cursor-changed` in a **frameless** window: a framed
 test window on this desktop hides ~25 px of the page that `innerHeight` still counts, and every
 edge reading comes out wrong by exactly that.
 
@@ -796,7 +829,7 @@ black is behind it, and it has to be the canvas's because its `hidden` is what s
 
 ## Verifying a change
 
-`tools/sim-options-test.cjs` (run by `pnpm sim:test`) pins the applier: every rung's number,
+`tools/tests/sim-options-test.cjs` (run by `pnpm sim:test`) pins the applier: every rung's number,
 including that an unknown value from an older or hand-edited store falls back to the default
 rather than putting a junk string into a ladder — and, for the lowest-settings preset, that it
 sets every row in its table, lowers but never raises the resolution, leaves gamma alone, names

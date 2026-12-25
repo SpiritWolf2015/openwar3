@@ -23,8 +23,8 @@ Implementation: `tickBlight` / `blightPaintOf` / `reassertBlight` / `footprintBl
 `SetBlight*` natives in [`src/jass/natives/melee.ts`](../src/jass/natives/melee.ts), and
 `standWorkGold` / `playWorkAnimOnce` in
 [`src/render/unitAnims.ts`](../src/render/unitAnims.ts) and
-[`src/game/rts.ts`](../src/game/rts.ts). Checked by `tools/sim-undead-test.cjs`
-and `tools/sim-regen-test.cjs` (`pnpm sim:test`).
+[`src/game/rts.ts`](../src/game/rts.ts). Checked by `tools/tests/sim-undead-test.cjs`
+and `tools/tests/sim-regen-test.cjs` (`pnpm sim:test`).
 
 ## 1. Blight is TERRAIN, and every building in the game has an opinion about it
 
@@ -137,6 +137,13 @@ The refusal has its own sentence and its own voice, and the undead are the only 
 second one: `[Errors] Offblight` = **"Must summon structures upon Blight."**, spoken over
 `UISounds.slk`'s `OffBlightUndead` → `AcolytePlacedOffBlight1.wav`, distinct from the
 `CantPlace*` ("Unable to build there.") that all four races share.
+
+Two columns beside it say what the ground may NOT be, and how near water has to lie:
+`UnitBalance.preventPlace` ("Placement Prevented By") and `UnitData.requireWaterRadius`. Every
+ordinary building prevents `unbuildable`; the five shipyards prevent `unwalkable` and want water
+within 384, so they go in the shallows (wpm `0x08`: wadeable, unbuildable) or on the shore, never in
+the deep, and never inland ([Errors] `Notonshoreline`). `PathingGrid.placeable` / `waterWithin`,
+`tools/tests/sim-placement-test.cjs`.
 
 ## 3. An Acolyte summons and walks away
 
@@ -549,7 +556,7 @@ which ranks allies by LIFE and so never picked the full-health caster with an em
 One last clause has a joke in it. `targs1` = `ground,air,friend,self,organic,vuln,invu` lists
 `self` — and the statue still cannot mend itself, because `UnitBalance` gives `uobs`
 `type = Mechanical` and `organic` refuses it. Nor can it mend the statue standing next to it, nor
-a Meat Wagon. `tools/sim-undead-test.cjs` pins all of the above.
+a Meat Wagon. `tools/tests/sim-undead-test.cjs` pins all of the above.
 
 ## The Graveyard's hidden Create Corpse (`Agyd`)
 
@@ -558,7 +565,7 @@ one nobody can press: `UndeadAbilityStrings.txt [Agyd]` keeps its `Tip`, `Uberti
 commented out, so it has no button — it runs the moment the building stands. What it does is a
 SUPPLY of bodies for the Necromancers' Raise Dead and the Ghouls' Cannibalize on a field that has
 not provided any (`tickGraveyards` in `src/sim/world.ts`, pinned by
-`tools/sim-graveyard-test.cjs`). Every number is the row's own, with the editor's names for the
+`tools/tests/sim-graveyard-test.cjs`). Every number is the row's own, with the editor's names for the
 columns read out of `UI\WorldEditStrings.txt`:
 
 | column   | value  | editor name                  | what it is                                              |

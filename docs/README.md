@@ -29,6 +29,8 @@ Their entries below say so.
 - [`terrain-culling.md`](terrain-culling.md) — drawing only the terrain you can see.
 - [`unplayable-area.md`](unplayable-area.md) — the black border and carved-out regions around the playable ground.
 - [`walkable-destructibles.md`](walkable-destructibles.md) — bridges, ramps and second storeys: the `walkable` column and ground height.
+- [`surrounds.md`](surrounds.md) — Move on a unit as a follow, what packs a ring, and how long an enemy
+  body holds a walker, from the game data and three tutorials recorded in the live client.
 - [`turning.md`](turning.md) — turn rate, propulsion window and how a body comes round, measured off
   the real client (and how to run one silently to measure something else).
 - [`spell-fx.md`](spell-fx.md) — the five separate mechanisms by which a spell shows itself.
@@ -81,6 +83,7 @@ Their entries below say so.
 
 - [`windows.md`](windows.md) — the Windows installer and where the app finds the game.
 - [`linux.md`](linux.md) — the Linux AppImages, including the 32-bit one.
+- [`macos.md`](macos.md) — installing, building and releasing the universal Mac disk image.
 
 ## Logging, measurement and generated files
 

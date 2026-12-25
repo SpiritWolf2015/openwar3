@@ -1,4 +1,4 @@
-// The test manifest: every headless test file, which suite runs it, and whether it needs the
+// The test manifest: every headless test file (all of them in tools/tests/), which suite runs it, and whether it needs the
 // game data (issue #394).
 //
 // `sim:test` and `jass:test` used to be one `&&` chain each in package.json, 190 and 43 steps
@@ -16,8 +16,9 @@
 //
 // `heap: true` runs the test with --max-old-space-size=8192.
 //
-// Adding a test: add its file to the right suite below. tools/test-plan-test.mjs fails if a
-// `tools/*-test.*` file is named by no suite and no package.json script.
+// Adding a test: put it in tools/tests/ and add its file to the right suite below.
+// tools/tests/test-plan-test.mjs fails if a file there is named by no suite and no package.json
+// script, or if a `*-test.*` file is left in tools/ itself.
 
 /** @typedef {{ file: string, data?: boolean, heap?: boolean }} TestEntry */
 /** @typedef {{ build?: string[], needs?: "dist", tests: (string | TestEntry)[] }} Suite */
@@ -31,6 +32,8 @@ export const SUITES = {
     "game-text-test.cjs",
     "w3g-parse-test.cjs",
     "w3g-driver-test.cjs",
+    "w3ga-test.cjs",
+    "w3g-steer-test.cjs",
     "tip-refs-test.cjs",
     "mpq-protection-test.cjs",
     "mpq-lazy-test.cjs",
@@ -38,11 +41,17 @@ export const SUITES = {
     "font-unhint-test.cjs",
     { file: "map-preview-test.cjs", data: true },
     "render-terrain-cull-test.cjs",
+    "render-ramp-tile-test.cjs",
     "render-doodad-scale-test.cjs",
     "render-model-pick-test.cjs",
     { file: "render-model-lod-test.cjs", data: true },
     "render-emitter-test.cjs",
+    "render-faded-prop-test.cjs",
     { file: "render-walkable-height-test.cjs", heap: true },
+    "game-water-sampler-test.cjs",
+    "render-shoreline-test.cjs",
+    "render-text-anchor-test.cjs",
+    "render-cell-cull-test.cjs",
     "sim-targeting-test.cjs",
     "data-born-sight-test.cjs",
     "sim-target-rules-test.cjs",
@@ -50,7 +59,9 @@ export const SUITES = {
     "map-destructible-rows-test.cjs",
     "sim-pathing-test.cjs",
     { file: "sim-unit-pathing-test.cjs", data: true },
+    { file: "sim-custom-map-bodies-test.cjs", data: true },
     { file: "sim-move-crowd-test.cjs", data: true },
+    { file: "sim-surround-test.cjs", data: true },
     { file: "sim-windwalk-pathing-test.cjs", data: true },
     "sim-collision-grid-test.cjs",
     "sim-immobile-unit-test.cjs",
@@ -119,6 +130,8 @@ export const SUITES = {
     "sim-work-sound-test.cjs",
     "sim-regen-test.cjs",
     "sim-autocast-test.cjs",
+    "sim-placement-test.cjs",
+    "sim-ship-train-test.cjs",
     "sim-autocast-scan-test.cjs",
     "sim-upgrade-cache-test.cjs",
     "sim-upgrade-effects-test.cjs",
@@ -141,12 +154,13 @@ export const SUITES = {
     "ai-plus-balance-test.cjs",
     "shop-slots-test.cjs",
     "ai-plus-minidota-test.cjs",
+    "ai-plus-legiontd-test.cjs",
     "ai-plus-army-test.cjs",
     { file: "ai-plus-hidden-creep-test.cjs", data: true },
     "ai-plus-plan-test.cjs",
     "ai-plus-ladder-test.cjs",
     "ai-build-cost-test.cjs",
-    "ai-roc-script-test.cjs",
+    { file: "ai-melee-script-test.cjs", data: true },
     "match-log-test.cjs",
     "ai-repair-test.cjs",
     "ai-mine-watchdog-test.cjs",
@@ -157,17 +171,30 @@ export const SUITES = {
     "sim-spells-test.cjs",
     { file: "sim-cast-range-buffer-test.cjs", data: true },
     { file: "sim-cast-hold-test.cjs", data: true },
+    { file: "sim-megathread-facts-test.cjs", data: true },
     { file: "sim-possession-test.cjs", data: true },
     { file: "sim-rank-level-test.cjs", data: true },
     { file: "sim-wave-spell-timing-test.cjs", data: true },
     { file: "sim-parasite-test.cjs", data: true },
     "sim-corpse-test.cjs",
+    "sim-dead-unit-test.cjs",
     { file: "sim-autocast-manual-test.cjs", data: true },
     "sim-drain-test.cjs",
     "sim-cannibalize-test.cjs",
     "sim-death-blast-test.cjs",
     "sim-dot-kill-test.cjs",
     { file: "sim-stock-abilities-test.cjs", data: true },
+    { file: "sim-mana-flare-test.cjs", data: true },
+    { file: "sim-move-speed-test.cjs", data: true },
+    { file: "sim-xp-rules-test.cjs", data: true },
+    { file: "sim-miss-aoe-test.cjs", data: true },
+    { file: "sim-resist-test.cjs", data: true },
+    { file: "sim-batrider-test.cjs", data: true },
+    { file: "sim-taken-units-test.cjs", data: true },
+    { file: "sim-illusion-rules-test.cjs", data: true },
+    { file: "sim-summons-test.cjs", data: true },
+    { file: "sim-staff-rules-test.cjs", data: true },
+    { file: "sim-cliff-reach-test.cjs", data: true },
     { file: "sim-stock-todos-test.cjs", data: true },
     { file: "sim-spell-columns-test.cjs", data: true },
     { file: "sim-custom-map-abilities-test.cjs", data: true },
@@ -185,6 +212,7 @@ export const SUITES = {
     "sim-undead-test.cjs",
     "sim-graveyard-test.cjs",
     "sim-creep-sleep-test.cjs",
+    "sim-player-reports-test.cjs",
     { file: "sim-player-states-test.cjs", data: true },
     { file: "sim-creep-spells-test.cjs", data: true },
     { file: "sim-creep-behaviour-test.cjs", data: true },
@@ -201,6 +229,7 @@ export const SUITES = {
     "sim-order-funnel-test.cjs",
     "sim-build-order-test.cjs",
     "sim-gather-queue-test.cjs",
+    "sim-patrol-queue-test.cjs",
     "sim-production-test.cjs",
     "sim-shared-control-test.cjs",
     "sim-queue-refund-test.cjs",
@@ -221,6 +250,8 @@ export const SUITES = {
     "sim-ability-script-test.cjs",
     { file: "sim-ability-instance-test.cjs", data: true },
     { file: "sim-item-ability-list-test.cjs", data: true },
+    { file: "sim-tob-stack-test.cjs", data: true },
+    { file: "sim-unit-stat-ability-test.cjs", data: true },
     "sim-unit-fields-test.cjs",
     "sim-damage-hook-test.cjs",
     "sim-damage-order-test.cjs",
@@ -233,6 +264,7 @@ export const SUITES = {
     "render-mdx-v1100-test.cjs",
     "render-mdx-clid-truncated-test.cjs",
     "render-pose-cache-test.cjs",
+    "render-pose-kernel-test.cjs",
     "sim-map-misc-test.cjs",
     "sim-object-skin-test.cjs",
     { file: "sim-custom-buff-test.cjs", data: true },
@@ -261,6 +293,7 @@ export const SUITES = {
     "touch-camera-test.cjs",
     "observer-view-test.cjs",
     "map-screen-test.cjs",
+    "jass-script-shape-test.cjs",
     "sim-wire-test.cjs",
     "lobby-test.cjs",
     "word-filter-test.cjs",
@@ -277,6 +310,7 @@ export const SUITES = {
     "save-sim-test.cjs",
     "sim-sliced-step-test.cjs",
     { file: "save-jass-test.cjs", data: true },
+    { file: "save-frames-test.cjs", data: true },
     { file: "save-ai-script-test.cjs", data: true },
       // The @openwar3/ui kit's progress bar (issue #310); Node strips the .ts types itself.
       "ui-progressbar-test.mjs",
@@ -300,6 +334,7 @@ export const SUITES = {
     { file: "jass-allied-victory-test.cjs", data: true },
     "jass-cinematic-test.cjs",
     "jass-hashtable-test.cjs",
+    "jass-script-repair-test.cjs",
     "jass-preload-test.cjs",
     { file: "jass-lua-test.cjs", data: true },
     { file: "jass-blz-fields-test.cjs", data: true },
@@ -345,9 +380,25 @@ export const SUITES = {
   },
 
   // What the desktop shell may do to a file the page names (the maps' and replays' right-click
-  // menu). A folder of its own making, so no game data and no build.
+  // menu), and the headless test tool's runner, which writes a batch's folder. Folders of their
+  // own making, so no game data and no build.
   files: {
-    tests: ["map-files-test.mjs"],
+    tests: ["map-files-test.mjs", "headless-runner-test.mjs"],
+  },
+
+  // The load gate's "Download from a link" (electron/downloadInstall.mjs), against a local server.
+  download: {
+    tests: ["download-install-test.mjs"],
+  },
+
+  // One game at a time: a launch closes the copy already open (electron/singleInstance.mjs).
+  singleinstance: {
+    tests: ["single-instance-test.mjs"],
+  },
+
+  // The macOS app's update notice (electron/macUpdates.mjs), against a stubbed GitHub.
+  macupdates: {
+    tests: ["mac-updates-test.mjs"],
   },
 
   // The desktop shell's local server, the LAN beacon and the replay bundle. Tests the BUILT

@@ -106,6 +106,16 @@ const NEVER = new Set<string>([
   // Named by the thread with a flat "never":
   "AOfs", // "~Farsight - Unused"
   "AUdp", // "~Death Pact - Never"
+  // SENTRY WARD, the developer's call: a Witch Doctor of the default AI's or a creep's plants
+  // Healing Wards and Stasis Traps, never this. With no rule of its own it fell through to the
+  // summon default below (`[Aeye]` names its ward in `UnitID`), so it went down in every fight,
+  // and FIRST, being first on the card (UnitAbilities.slk `[odoc]` "Aeye,Ahwd,Asta").
+  "Aeye",
+  // ABSORB MANA (the Destroyer), the developer's call. `[Aabs] targs1 = player` with no duration
+  // reads as a HEAL below, and the row has no cost and no cooldown, so a Destroyer that stood near
+  // anything wounded of its own drained it over and over. Computer+ refuses it too
+  // (plus/casting.ts); its mana comes from Devour Magic.
+  "Aabs",
   // Economy and errands, which are not casts the AI decides — they belong to the parts of
   // src/ai/ that own the economy (AiPlayer.entangleMines) or to the worker's own job.
   "Aent", // Entangle Gold Mine — AiPlayer.entangleMines issues this one
@@ -206,19 +216,27 @@ interface CastRule {
    *  included. The spell hurts whoever is beside its wearer, whoever they belong to, and a
    *  caster that shielded a unit tangled with its own camp would be burning its camp. */
   spares?: boolean;
+  /** Asked before the rest of the card, whatever slot it sits in. */
+  first?: boolean;
   /** Aim at ANYBODY the target rules admit, not only at the enemy: the candidates are every
    *  unit that is not the caster's own, and `castError` (the ability's `targs1` plus its
    *  TARGET_RULES) is the whole filter. For a spell whose target is picked by what it IS rather
    *  than by whose side it is on — Dark Conversion's villagers are a PASSIVE ally of Mal'Ganis
    *  (Human06's `SetPlayerAllianceBJ( Player(6), ALLIANCE_PASSIVE, true, Player(8) )`). */
   anyone?: boolean;
+  /** A buff for one of the caster's OWN side that is swinging at an enemy, never the caster
+   *  itself — for a row whose `targs1` names no allegiance, which `friendlySpell` would
+   *  otherwise read as aimed at the enemy. A row that names `enemy` (a map's re-aimed copy)
+   *  is still aimed there. */
+  fighterBuff?: boolean;
 }
 
 /**
  * The thread, as a table. One row per base ability, quoting the line it comes from.
  *
  * Reading order inside a unit's ability list is the card's own order, and the first rule that
- * fires wins — so a hero presses one button per pass. The thread's own "Future Plans" notes
+ * fires wins — so a hero presses one button per pass. One row jumps the queue, because it was
+ * SEEN to (`first`: Lightning Shield, over the Purge on the same card). For the rest, the thread's own "Future Plans" notes
  * that the AI seems to have preferences BETWEEN spells ("I've noticed that the AI will spam
  * Charm before it casts Forked Lightning") but never established what they are, so nothing
  * here pretends to.
@@ -287,10 +305,15 @@ const CAST_RULES: Record<string, CastRule> = {
   // "~Sleep - Cast while in combat, seems to prefer non heroes."
   AUsl: { when: "engaged", prefer: "nonhero" },
   // "~Unholy Frenzy -" — no trigger recorded. It is cast on an ALLY and costs that ally
-  // health, so it wants a fight to be worth it (class default would say the same).
-  Auhf: { when: "engaged" },
+  // health, so it wants a fight to be worth it. `[Auhf] targs1` is "air,ground,organic", with no
+  // allegiance flag, so without `fighterBuff` it went on the ENEMY: a camp's Darkweaver
+  // (`[ACuf]`) gave the player attacking it +75 % attack speed. Computer+ has the same rule
+  // (`friendlyAim`, plus/casting.ts).
+  Auhf: { when: "engaged", fighterBuff: true },
   // "~Anti-magic Shell -" — no trigger recorded; a shield is for a unit under fire.
-  Aams: { when: "engaged" },
+  // `[Aam2]`, the Frozen Throne Banshee's, names `friend,self`; the older `[Aams]` and `[ACam]`
+  // name no side, and went on the enemy as Unholy Frenzy did.
+  Aams: { when: "engaged", fighterBuff: true },
   // "~Doom -" is not in the thread at all, but is the same single-target enemy curse as its
   // neighbours and would reach the identical class default. Stated rather than derived so the
   // Pit Lord's ultimate is not held hostage to a fallback.
@@ -312,8 +335,13 @@ const CAST_RULES: Record<string, CastRule> = {
   // so the wizard is inside its own circle), and why the shielded unit is then walked INTO the
   // camp — and the shield keeps the wizard's name on it, so a creep it finishes pays no
   // experience ("that won't grant you any experience due to Lightning Shield having been cast
-  // by Renegade Wizard", ibid.; see SimBuff.sourceOwner).
-  Alsh: { when: "cluster", count: 3, touching: true, spares: true },
+  // by Renegade Wizard", ibid.; see SimWorld.shieldCasters).
+  //
+  // FIRST, though the wizard's card lists Purge before it (`[nwzg] abilList` = ACpu,ACls). In
+  // Ark's AoW guides the shield is what answers the opening arrow: on Amazonia (2:21-2:36) the
+  // wizard's mana bar falls by one 100 at the shield and by the next 100 at the second shield,
+  // 13 s later, with no Purge (75) between; Terenas Stand opens the same way.
+  Alsh: { when: "cluster", count: 3, touching: true, spares: true, first: true },
   // Dark Conversion (Mal'Ganis, `ANdc`) — absent from the thread, which covers the melee and
   // creep heroes. Read off the campaign instead: Human06 counts a conversion toward its loss
   // only when the SUMMONING unit is Mal'Ganis himself (`Trig_Malganis_Gains_Convert_Conditions`,
@@ -444,6 +472,17 @@ const CAST_RULES: Record<string, CastRule> = {
  *  here is either a read of the sim or the one door out (`AiPlayer.order` →
  *  `RtsController.execute`), so a computer's cast is gated exactly as your own click is. */
 /**
+ * Is this a map script's HELPER rather than anybody's soldier — an invulnerable body of no
+ * collision size (`SimUnit.noBody`: no stock unit that moves is one, a map's dummy casters nearly
+ * always are)? No player can click one, so a computer neither casts on it nor gives it orders:
+ * Test of Balance casts each Smoke Bomb a second time through an unseen `h00Q`, and an allied
+ * Computer+ spent its Unholy Frenzy on that.
+ */
+export function isScriptHelper(u: Pick<SimUnit, "noBody" | "invulnerable">): boolean {
+  return u.noBody && u.invulnerable;
+}
+
+/**
  * The foes this side can SEE: an invisible enemy under none of our True Sight is not drawn for
  * a player, so a caster must not aim at it either — not a unit spell (`SimWorld.castError`
  * refuses that anyway, issue #378) and not a POINT spell dropped where it stands, which would
@@ -491,6 +530,12 @@ export interface CasterView {
    * business of the sim's target door.
    */
   refuses?(u: SimUnit, code: string, t: SimUnit): boolean;
+  /** What an ENEMY is worth to a single-target spell, in place of the shared ladder's answer
+   *  (plus/targeting.ts `spellValue`) — a map AI's own, for a map whose fights are not a melee
+   *  game's (test-of-balance/spells.ts). Read by the Computer+ caster alone. */
+  worth?(u: SimUnit, code: string, t: SimUnit): number;
+  /** An enemy that does not count towards an AREA spell's quorum. The same caster's, as above. */
+  uncounted?(u: SimUnit, code: string, t: SimUnit): boolean;
 }
 
 /** One computer player's casters. */
@@ -507,7 +552,7 @@ export class AiCaster {
     const own: SimUnit[] = [];
     let foes: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) own.push(u);
       else if (this.view.hostile(u)) foes.push(u);
     }
@@ -601,11 +646,16 @@ export class AiCaster {
   //  The deliberate casts
   // ======================================================================================
 
-  /** One button per unit per pass, in the card's own order. */
+  /** One button per unit per pass: a rule marked `first`, then the card's own order. */
   private tryCast(u: SimUnit, own: SimUnit[], foes: SimUnit[]): boolean {
+    return this.tryCard(u, own, foes, true) || this.tryCard(u, own, foes, false);
+  }
+
+  private tryCard(u: SimUnit, own: SimUnit[], foes: SimUnit[], first: boolean): boolean {
     for (const ab of u.abilities) {
       if (ab.level < 1 || ab.cooldownLeft > 0) continue;
       const def = this.view.def(ab.id);
+      if (!!(def && CAST_RULES[def.code]?.first) !== first) continue;
       if (!def || def.target === "passive" || def.autocast) continue;
       if (NEVER.has(def.code) || HAND_AUTOCAST.has(def.code) || isRepairCode(def.code)) continue;
       const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
@@ -687,13 +737,18 @@ export class AiCaster {
     own: SimUnit[],
     foes: SimUnit[],
   ): SimUnit | null {
-    const friendly = friendlySpell(def);
+    // A row that names a side says for itself who it is for; `fighterBuff` answers for the rest.
+    const named = friendlySpell(def);
+    const fighterBuff = !!rule.fighterBuff && !named && !targetFlagSet(def.targetFlags).has("enemy");
+    const friendly = fighterBuff || named;
     const pool = rule.anyone ? this.others(u, lvl.castRange) : friendly ? own : foes;
     const reach = lvl.castRange;
     let best: SimUnit | null = null;
     let bestScore = -Infinity;
     for (const t of pool) {
       if (t.building && !friendly) continue; // a building is not who a caster is fighting
+      if (fighterBuff && (t === u || !attacking(t, foes))) continue;
+      if (rule.fighterBuff && friendly && buffOnItsWay(u, t, code, own)) continue;
       if (!near(u, t, reach)) continue;
       if (!rule.restack && this.alreadyOn(t, lvl)) continue;
       if (rule.when === "hurtAlly" && t.hp / Math.max(1, t.maxHp) > (rule.hp ?? HURT)) continue;
@@ -1055,6 +1110,20 @@ export function treeSpots(
   }
   out.sort((a, b) => a.d - b.d);
   return out.map(({ x, y }) => ({ x, y }));
+}
+
+/** Is another of ours already casting `code` on `t`? `alreadyOn` sees a buff only once it lands,
+ *  so two Banshees pressing in one pass put two shells on one body. */
+function buffOnItsWay(u: SimUnit, t: SimUnit, code: string, own: SimUnit[]): boolean {
+  return own.some((o) => {
+    const pc = o !== u && o.order === "cast" ? o.pendingCast : null;
+    return !!pc && !pc.fired && pc.code === code && pc.targetId === t.id;
+  });
+}
+
+/** Is `t` swinging at one of `foes` right now? */
+function attacking(t: SimUnit, foes: SimUnit[]): boolean {
+  return t.targetId !== null && t.order !== "cast" && foes.some((f) => f.id === t.targetId);
 }
 
 /** Hull-to-hull, the way every range in the sim is measured. */

@@ -17,8 +17,8 @@ Implementation: `tickHarvest` / `applyHarvestData` / `popFromCanopy` / `finishCo
 [`src/data/races.ts`](../src/data/races.ts), `raiseEntangledMines` / `collectMoonWellWater` and
 the command card's `UPROOTED_ONLY` in [`src/render/mapViewer.ts`](../src/render/mapViewer.ts), and the two-form clip
 picking in [`src/render/unitAnims.ts`](../src/render/unitAnims.ts) /
-`RtsController.applyFormAnims`. Checked by `tools/sim-nightelf-test.cjs`,
-`tools/sim-root-test.cjs` and `tools/sim-ancient-anim-test.cjs` (`pnpm sim:test`).
+`RtsController.applyFormAnims`. Checked by `tools/tests/sim-nightelf-test.cjs`,
+`tools/tests/sim-root-test.cjs` and `tools/tests/sim-ancient-anim-test.cjs` (`pnpm sim:test`).
 
 ## 1. The Wisp does not haul
 
@@ -380,6 +380,10 @@ animation, not of the heal — and stay unspent.
 
 An uprooted Ancient trains and researches nothing — WC3 halts the queue rather than cancelling
 it, so it resumes where it stopped when the Ancient plants.
+
+The other way round, a PLANTED Ancient that is training does not attack (`busyAncient`): players
+queue a Wisp to stop the Tree taking a creep's last hit (docs/creeps.md "Creeping with an Ancient of
+War").
 
 **Its CARD says which way up it is**, and that is not decoration. WC3 hands a walking Ancient
 the ordinary mobile order set — Move, Stop, Hold, Attack, Patrol — and takes the whole building

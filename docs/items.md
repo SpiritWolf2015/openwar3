@@ -20,7 +20,7 @@ Implementation:
 [`src/sim/world.ts`](../src/sim/world.ts),
 the `ITEM abilities` section of `SPELL_HANDLERS` in [`src/sim/spells.ts`](../src/sim/spells.ts),
 `KNOWN_ABILITIES` + `ALIAS_TARGETS` in [`src/data/abilities.ts`](../src/data/abilities.ts).
-Checked by `tools/sim-item-test.cjs` and `tools/sim-item-regen-test.cjs` (`pnpm sim:test`).
+Checked by `tools/tests/sim-item-test.cjs` and `tools/tests/sim-item-regen-test.cjs` (`pnpm sim:test`).
 
 Related: [`orbs.md`](./orbs.md) for the attack-modifier items (they are a family with a rule of
 their own and are **not** covered here), [`illusions.md`](./illusions.md) for the Wand of
@@ -221,6 +221,10 @@ of them ever asked the inventory:
 calls it "a dead row kept for custom maps", and the reason nothing lists it is that the **item**
 is what hands it out.
 
+The attribute items are two codes, not one: `AIab`, and `Aamk` — Attribute Bonus, the hero skill,
+the same three columns — which a map may put on an item (Test of Balance's Helm of Valor and Blood
+Key). An item whose stats do nothing is usually a base code with no `case` in `itemBonuses`.
+
 One rule to keep: **items do not stack a passive with itself.** `itemAbility` returns the first
 match in slot order, which is why two Talismans of Evasion are one Talisman of Evasion. (The
 carried *stats* — `+damage`, `+armour`, `+max mana` — do stack, and are summed in `itemBonuses`.
@@ -299,7 +303,7 @@ by that side wherever it walks for `Dur1` = 20 s (`SimWorld.teamDetects`, which 
 for exactly this). Its art is `[AItb] Casterart = AItbTarget.mdl` on the user, the Stand played
 once, with the same RevealMap.wav. The mark is worn bare: `Bdet` is filed twice, and the second copy (CommonAbilityFunc.txt)
 carries a Magic Lariat's Aerial Shackles model that key-by-key merging would otherwise put on
-every dusted unit. `tools/sim-reveal-test.cjs` pins all of this.
+every dusted unit. `tools/tests/sim-reveal-test.cjs` pins all of this.
 
 ## The one item that is not instant
 
@@ -458,7 +462,7 @@ sets it — the Wand of Negation — and `[AIdi]`'s own `Cool1` is 0 anyway, so 
 game turns on it; it is honoured for the maps that do use it, and such an item neither waits nor
 makes its group wait.
 
-Pinned by `tools/sim-item-cooldown-test.cjs`, which also pins the case that named this section:
+Pinned by `tools/tests/sim-item-cooldown-test.cjs`, which also pins the case that named this section:
 the Potion of Invulnerability and the **Lesser** one share group `AIvu` and go down together,
 while the Potion of Divinity — group `AHds` — does not.
 
@@ -556,6 +560,18 @@ still keep an item in the body (`SimWorld.dropInventory`, issue #231): an undrop
 by the hint above, and an ILLUSION drops nothing, because its inventory is a picture of the
 original's items by id.
 
+## A stat ability on a unit
+
+An item's stat ability works the same when the UNIT has it, because that is where an item puts it. A
+map lists one in a unit's `abilList` (Test of Balance's Felguards are slowed by an `AIas` of -0.4) or
+adds it by script, and 1.57 of that map gives every extra charge of a stackable as one, the number
+written into the hero's own row (`TobStackRecalc`). `SimWorld.itemBonuses` adds the unit's own
+(`UNIT_STAT_CODES`, at the rank it holds, off `abilityDefOf`) and then the bag's, through one
+`addStatRow`. Left out on purpose: `AIdd`, which on a unit is Elune's Grace and is read by itself, and
+the ORBS' carried damage, whose family stock units hold as attacks of their own. They are in
+`KNOWN_ABILITIES` so a unit is born with one, and draw no button (item-flagged). Not reproduced: the
+old trick that raises a unit's life for GOOD by adding `AIml`, changing its level and removing it.
+
 ## Stackable items (1.31)
 
 A BOUGHT item is also ACQUIRED: `purchaseItem` raises the buyer's `EVENT_(PLAYER_)UNIT_PICKUP_ITEM`
@@ -574,7 +590,11 @@ three doors — picked up or added by a script (`pickUpItem`), bought (`purchase
 over (`transferItem`) — and not for a script that names a SLOT. Only an item with charges
 stacks. The script hears `EVENT_(PLAYER_)UNIT_STACK_ITEM` (319/318) with
 `BlzGetStackingItemSource`/`Target`/`TargetPreviousCharges`, and a pickup that was absorbed
-answers `BlzGetAbsorbingItem`. The responses' meaning is common.j's own (2.0.4); which stack is
+answers `BlzGetAbsorbingItem`. `GetManipulatedItem` of that pickup is the PILE, with its new
+total, and not the arrival, which no longer exists: Test of Balance's `Item_Stack` is a pickup
+trigger that writes `n * GetItemCharges(GetManipulatedItem())` into the item's own ability row, so
+handed the arrival it wrote onto nothing and a second copy added nothing (inferred from that map;
+no file states it). The other responses' meaning is common.j's own (2.0.4); which stack is
 filled first and the order of the pickup and stack events are OURS. Not done: dragging one
 stack onto another in the inventory, and splitting a stack.
 
@@ -667,6 +687,10 @@ And one deliberate simplification, noted at its handler:
 **Cloud** (`AIfg`, the Dragonhawk Rider's `Aclf` code) used to be the second, a certain `miss`;
 it is exact now: its `DataA` is the Silence family's "Attacks Prevented" bit field, and 2 is
 ranged attacks alone, so a clouded tower still casts, trains and researches (the `Aclf` handler).
+All four columns are read, on Cloud, Silence and Drunken Haze alike (`silenceStates`,
+sim/spells.ts): a map's Cloud is a different spell by its numbers alone. Test of Balance's Smoke
+Bomb (`A0NW`) clears DataA and sets a miss chance of 1 and a movement modifier of −0.4. Mind the
+sign: a NEGATIVE modifier slows on a Cloud row and a POSITIVE one on a Drunken Haze row.
 
 ## See also
 

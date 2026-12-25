@@ -85,6 +85,7 @@ export class ScriptFrameOverlay {
     private stockElement: (name: string) => DOMRect | null = () => null,
   ) {
     this.marks = new MinimapMarks(container, files);
+    window.addEventListener("mousemove", this.onMouse, true);
   }
   private readonly marks: MinimapMarks;
 
@@ -194,6 +195,7 @@ export class ScriptFrameOverlay {
       this.textRevision = textRevision;
       this.builtStock = this.stockKey(model); // off the tree just built: it names what to watch
       prev?.dispose(); // swap only once the new one is up, so the panel never blinks
+      this.leaveGone(next);
     } catch (err) {
       console.warn("[script frames] could not mount the map's frames:", err);
       this.screen = null;
@@ -253,26 +255,86 @@ export class ScriptFrameOverlay {
         const el = screen.frame(t.tip);
         return el ? [{ el, grow: t.grow }] : [];
       });
-      el.addEventListener("mouseenter", () => {
+      el.addEventListener("mouseenter", (e) => {
         for (const t of tips) {
           this.lift(t.el);
           this.fit(screen, t.el, t.grow);
           t.el.style.visibility = "visible";
         }
+        this.mouse = { x: e.clientX, y: e.clientY };
+        // A REBUILD puts a new element under a mouse that never moved, and the browser calls that
+        // an enter. It is the same frame, so the script hears nothing: a map that scales a button
+        // on ENTER (Kobold Kingdom, every button) would change the panel, which is a rebuild, which
+        // was an enter again, for as long as the mouse stood there.
+        if (this.hovered?.handle === l.handle) return;
+        const last = this.hovered;
+        this.hovered = { handle: l.handle, leaves: l.events.includes(MOUSE_LEAVE) };
+        if (last?.leaves) this.onEvent(last.handle, MOUSE_LEAVE); // its element went with a rebuild
         if (l.events.includes(MOUSE_ENTER)) this.onEvent(l.handle, MOUSE_ENTER);
       });
-      el.addEventListener("mouseleave", () => {
+      el.addEventListener("mouseleave", (e) => {
+        this.mouse = { x: e.clientX, y: e.clientY };
         for (const t of tips) t.el.style.visibility = "hidden";
+        if (this.hovered?.handle !== l.handle) return; // already told (leaveGone)
+        // Onto the same frame's newer element, or off the old one as it is taken down.
+        const now = this.tree?.listen.find((x) => x.handle === l.handle);
+        const fresh = now && this.screen?.frame(now.name);
+        if (fresh && fresh !== el && fresh.contains(e.relatedTarget as Node | null)) return;
+        this.hovered = null;
         if (l.events.includes(MOUSE_LEAVE)) this.onEvent(l.handle, MOUSE_LEAVE);
       });
       if (l.button || l.events.includes(CONTROL_CLICK)) {
-        el.addEventListener("click", (e) => {
-          e.stopPropagation();
+        el.addEventListener("mousedown", (e) => {
+          if (e.button === 0) this.pressed = { handle: l.handle, el };
+        });
+        const click = (): void => {
           if (el.classList.contains("fdf-disabled")) return;
           if (l.events.includes(CONTROL_CLICK)) this.onEvent(l.handle, CONTROL_CLICK);
+        };
+        // A press and its release are one click when they are on one FRAME. The browser wants one
+        // ELEMENT, and makes no click of a press a rebuild came in the middle of.
+        el.addEventListener("mouseup", (e) => {
+          const down = this.pressed;
+          if (e.button !== 0) return;
+          this.pressed = null;
+          if (down?.handle === l.handle && down.el !== el) click();
+        });
+        el.addEventListener("click", (e) => {
+          e.stopPropagation();
+          click();
         });
       }
     }
+  }
+
+  /** The frame the mouse is on, as the script has been told. A frame, not an element: a panel that
+   *  changes is rebuilt under the mouse. */
+  private hovered: { handle: number; leaves: boolean } | null = null;
+  /** Where the mouse is, wherever that is: an element a rebuild took away says nothing when the
+   *  mouse goes, so the last place seen OVER it is not where the mouse is now. */
+  private mouse = { x: -1, y: -1 };
+  /** The frame the left button went down on, and the element it then was. */
+  private pressed: { handle: number; el: HTMLElement } | null = null;
+  private readonly onMouse = (e: MouseEvent): void => {
+    this.mouse = { x: e.clientX, y: e.clientY };
+    if (this.screen && !this.mounting) this.leaveGone(this.screen);
+  };
+
+  /**
+   * A frame that is hidden, destroyed or moved away UNDER the mouse has been left, and the script is
+   * told so. A browser says nothing when an element goes from under the pointer, and a map may have no
+   * other cue: Kobold Kingdom hides its tooltips on FRAMEEVENT_MOUSE_LEAVE alone, so the words of the
+   * title button that was pressed stayed on screen for the rest of the game.
+   */
+  private leaveGone(screen: FdfScreen): void {
+    const h = this.hovered;
+    if (!h) return;
+    const l = this.tree?.listen.find((x) => x.handle === h.handle);
+    const r = l && screen.frame(l.name)?.getBoundingClientRect();
+    const { x, y } = this.mouse;
+    if (r && x >= r.left && x < r.right && y >= r.top && y < r.bottom) return;
+    this.hovered = null;
+    if (h.leaves) this.onEvent(h.handle, MOUSE_LEAVE);
   }
 
   /**
@@ -379,11 +441,14 @@ export class ScriptFrameOverlay {
     this.screen = null;
     this.tree = null;
     this.effects.clear();
+    this.hovered = null;
+    this.pressed = null;
     this.builtRevision = -1;
     this.textRevision = -1;
   }
 
   dispose(): void {
+    window.removeEventListener("mousemove", this.onMouse, true);
     this.marks.dispose();
     this.teardown();
   }

@@ -218,11 +218,15 @@ export class Viewpoint {
    *  explored is a real distinction and both halves are used here: see VisionMap.hasSeen. */
   fogHides(u: SimUnit): boolean {
     if (this.vision.revealed) return false;
-    if (this.isOurs(u) && !u.neutralPassive) return false;
+    // Ours is drawn wherever the black mask is off — and only there. A unit of ours lifts the
+    // mask under itself the moment it has any sight at all, so this asks nothing of an army;
+    // it is the 0-sight unit (VisionMap.reveal) that it is about: on the real client one
+    // standing on unexplored ground is drawn neither on the map nor on the minimap.
+    if (this.isOurs(u) && !u.neutralPassive) return !this.hasExplored(u);
     if (this.isExposed(u)) return false;
     // A DESTRUCTIBLE — a crate, a barricade, a gate (RtsController.addDestructible) — is the
     // map's own ground, not somebody's army: once the black mask is off it, it is there in the
-    // fog, exactly as the trees are. See fogBlocksClick for the half of this that was a bug.
+    // fog, exactly as the trees are. Drawn, not clickable: see fogBlocksClick.
     if (u.targetKey) return !this.hasExplored(u);
     if (u.building != null) {
       // A PLAYER's structure has to be SEEN before it is drawn — a town hall in start-explored
@@ -253,8 +257,10 @@ export class Viewpoint {
       // is empty until you look again. The cell test stays too, because a re-masked rect
       // (`FogMaskEnable`'s cell layer, VisionMap.stampRect MASKED) forgets its buildings.
       if (!this.seenBuildings.has(u.id)) return true;
-      const [cx, cy] = this.vision.worldToCell(u.x, u.y);
-      return !this.vision.hasSeen(cx, cy);
+      // Over the building's whole body, as `noteSeenBuildings` asked it: on a cliff only the near
+      // edge may ever come into sight, and asking the middle cell drew Founders of the North's
+      // watchtower while its edge was lit and took it away the moment you stepped back.
+      return !this.vision.hasSeenAny(u.x, u.y, u.radius);
     }
     return this.vision.stateAt(u.x, u.y) !== FogState.Visible;
   }
@@ -267,16 +273,16 @@ export class Viewpoint {
    *  of yours is actually looking. */
   fogBlocksClick(u: SimUnit): boolean {
     if (this.vision.revealed) return false;
-    if (this.isOurs(u) && !u.neutralPassive) return false;
+    // …and what is not drawn is not there to click: the alchemy table in With Courage to
+    // Battle's sealed dungeon was selected, and its book opened, from across the map.
+    if (this.isOurs(u) && !u.neutralPassive) return !this.hasExplored(u);
     if (this.isExposed(u)) return false;
-    // …except a DESTRUCTIBLE, which is clickable wherever the ground is explored. Issue #62's
-    // rule is about a live thing whose state is news — a shop's stock, a building's life — and
-    // a barrel is scenery with hit points. It is also the rule the TREES have always had: a
-    // Gather or an Attack aimed into fogged forest is taken (nearestTree asks nobody's eyes).
-    // Gated like a unit, a shift-queued string of barrels on WarChasers — a dungeon held at
-    // midnight, so a hero sees 800 — picked only the first one in sight and turned every
-    // barrel past it into a queued MOVE: the hero broke the first and walked off.
-    if (u.targetKey) return !this.hasExplored(u);
+    // A DESTRUCTIBLE — a barrel, a cage, a gate — is no exception: its image stands in the fog
+    // (fogHides), but it is hovered and selected only in sight, as on the real client (the
+    // developer's rule, 2026-12-22). An ATTACK may still be ordered onto it through the fog, by a
+    // right-click or the Attack command: that is RtsController.fogOrderable's exception. Asked over its whole body, since a gate is far wider than one cell and
+    // its middle may stand in the dark while you are looking at its end.
+    if (u.targetKey) return this.vision.bestStateAt(u.x, u.y, u.radius) !== FogState.Visible;
     return this.vision.stateAt(u.x, u.y) !== FogState.Visible;
   }
 
@@ -765,8 +771,17 @@ export class VisionSet {
    * behind it out of reach, and the chapter with it (every druid must survive).
    */
   visibleToSide(team: number, owner: number | undefined, x: number, y: number): boolean {
+    return this.stateToSide(team, owner, x, y) === FogState.Visible;
+  }
+
+  /** …and does that side at least know the ground (`SimWorld.exploredByTeam`)? */
+  exploredBySide(team: number, owner: number | undefined, x: number, y: number): boolean {
+    return this.stateToSide(team, owner, x, y) !== FogState.Unexplored;
+  }
+
+  private stateToSide(team: number, owner: number | undefined, x: number, y: number): FogState {
     const own = owner !== undefined && owner >= 0 ? this.byPlayer.get(owner) : undefined;
-    return (own ?? this.viewpointForTeam(team)).vision.stateAt(x, y) === FogState.Visible;
+    return (own ?? this.viewpointForTeam(team)).vision.stateAt(x, y);
   }
 
   /**

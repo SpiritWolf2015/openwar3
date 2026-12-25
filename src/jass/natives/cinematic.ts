@@ -38,8 +38,6 @@ type NativeFn = (ctx: NativeCtx, args: JassValue[]) => JassValue;
 const def = (rt: Runtime, name: string, fn: NativeFn): void => void rt.natives.set(name, fn);
 
 export function registerCinematicNatives(rt: Runtime): void {
-  // `SetCreepCampFilterState`'s state, per runtime — see the minimap-filter block below.
-  let creepFilter = true;
   // --- cinematic mode: what CinematicModeExBJ actually switches ----------------------
   // ShowInterface(false, fade) is the letterbox: the console fades out and the black bars
   // slide in over `fadeDuration` seconds (bj_CINEMODE_INTERFACEFADE = 0.5).
@@ -149,12 +147,20 @@ export function registerCinematicNatives(rt: Runtime): void {
   // "extraEffects" flag, which is the flashy (bouncing-arrow) ping. blizzard.j's
   // PingMinimapForForceEx converts its 0–100 percentages with PercentTo255 first, and
   // refuses a pure-red flashy ping (that colour is reserved for the "under attack" ping).
+  //
+  // A ping is a BROADCAST (Runtime.broadcast), exactly as a line of text is. Called bare it pings
+  // every player's minimap, as it does on every machine of a real game; inside the
+  // `GetLocalPlayer() == p` gate of blizzard.j's `PingMinimapLocForForce(Ex)` it is `p`'s alone —
+  // the per-recipient pass of that gate names `p` as the audience. Founders of the North's
+  // Location Obelisk pings the guilds of the item's kind for whoever bought it: before this a
+  // host drew a ping meant for any other player on nobody's minimap at all.
   def(rt, "PingMinimap", (c, a) => {
-    c.rt.hooks?.pingMinimap?.({ x: asNum(a[0]), y: asNum(a[1]), duration: asNum(a[2]), r: 255, g: 255, b: 60, extraEffects: false });
+    const ping = { x: asNum(a[0]), y: asNum(a[1]), duration: asNum(a[2]), r: 255, g: 255, b: 60, extraEffects: false };
+    c.rt.broadcast((to) => c.rt.hooks?.pingMinimap?.(to, ping));
     return JNULL;
   });
   def(rt, "PingMinimapEx", (c, a) => {
-    c.rt.hooks?.pingMinimap?.({
+    const ping = {
       x: asNum(a[0]),
       y: asNum(a[1]),
       duration: asNum(a[2]),
@@ -162,7 +168,8 @@ export function registerCinematicNatives(rt: Runtime): void {
       g: asInt(a[4]),
       b: asInt(a[5]),
       extraEffects: truthy(a[6]),
-    });
+    };
+    c.rt.broadcast((to) => c.rt.hooks?.pingMinimap?.(to, ping));
     return JNULL;
   });
 
@@ -178,8 +185,8 @@ export function registerCinematicNatives(rt: Runtime): void {
   // The creep-camp filter's own pair. We always draw the camp markers a viewpoint is entitled
   // to (minimapView.CreepCamps), so the state is remembered honestly and nothing reads it yet
   // — a lying getter is the one thing these must not be (see the header on the fog getters).
-  def(rt, "GetCreepCampFilterState", () => jBool(creepFilter));
-  def(rt, "SetCreepCampFilterState", (_c, a) => ((creepFilter = truthy(a[0])), JNULL));
+  def(rt, "GetCreepCampFilterState", (c) => jBool(c.rt.creepCampFilter !== false));
+  def(rt, "SetCreepCampFilterState", (c, a) => ((c.rt.creepCampFilter = truthy(a[0])), JNULL));
 
   // PlayCinematic/PlayModelCinematic play a prerendered .avi / a full-screen model — the
   // campaign's between-mission movies. Nothing a melee or scenario map uses, and nothing we

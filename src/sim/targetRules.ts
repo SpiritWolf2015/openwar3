@@ -42,9 +42,12 @@ export type TargetRule =
   | { kind: "notCasting"; code: string; error: string }
   /** The target may not be a summoned unit — an illusion counts, being a summon in every reading
    *  the sim makes of one. */
-  | { kind: "notSummon"; error: string }
-  /** The target MUST be a summoned unit (on a summon clock). */
+  | { kind: "notSummon"; error: string; copies?: boolean; illusion?: string } // `copies`: an illusion is let through; `illusion`: its own line
+  /** The target MUST be a summoned unit (on a summon clock) — and an ILLUSION is not one: Control
+   *  Magic answers it "Must target summoned units." ("Everything about Wand of Illusion", 18:15). */
   | { kind: "summonOnly"; error: string }
+  /** Something that can walk or fly at all: not a burrowed Fiend, not a Gargoyle in Stone Form. */
+  | { kind: "moveable"; error: string }
   /** The target is IMMUNE TO MORPH EFFECTS — it carries a Ghost (`Agho`, or `Aeth` Ghost
    *  (Visible)) whose DataA "Immune to Morph Effects" is set (world.ts GHOST_BODY). */
   | { kind: "notMorphImmune"; error: string }
@@ -61,14 +64,19 @@ export type TargetRule =
   /** The target must be of the RACE named in the Data `column` of the caster's own row
    *  (UnitBalance.slk `race`) — read off the row, so a map that retunes the column retunes the
    *  rule. A blank column (`_`, `-`, empty) admits every race. */
-  | { kind: "race"; column: number; error: string };
+  | { kind: "race"; column: number; error: string }
+  /** Not a unit under Doom (`SimUnit.doomed`). */
+  | { kind: "notDoomed"; error: string }
+  /** Not a SHIP (`SimUnit.waterborne`). */
+  | { kind: "notNaval"; error: string }
+  /** Not an ETHEREAL one: the ability deals physical damage, and none of it would land. */
+  | { kind: "notEthereal"; error: string };
 
 const manaPool = (error: string): TargetRule => ({ kind: "manaPool", error });
 const undeadClass = (error: string): TargetRule => ({ kind: "undeadClass", error });
 const notUndeadClass = (error: string): TargetRule => ({ kind: "notUndeadClass", error });
 const carries = (code: string, error: string): TargetRule => ({ kind: "carries", code, error });
 const notCasting = (code: string, error: string): TargetRule => ({ kind: "notCasting", code, error });
-const notSummon = (error: string): TargetRule => ({ kind: "notSummon", error });
 const summonOnly = (error: string): TargetRule => ({ kind: "summonOnly", error });
 const notMorphImmune = (error: string): TargetRule => ({ kind: "notMorphImmune", error });
 const creepLevel = (column: number): TargetRule => ({ kind: "creepLevel", column, error: "Creeptoopowerful" });
@@ -95,6 +103,16 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // a Footman for the full rate (issue #357). `targs1` is `air,ground,organic,notself`, so it is
   // this rule that refuses him — with the same `Targetmanauser` line the wand uses.
   AHdr: [{ kind: "manaDrainPool", column: 1, error: "Targetmanauser" }],
+
+  // The Staff of Teleportation, at a ship: "Unable to target naval units." ("Everything about Staff
+  // of Teleportation", 5:58).
+  AHmt: [{ kind: "notNaval", error: "Nonaval" }],
+
+  // UNSTABLE CONCOCTION is physical damage (Liquipedia, Troll Batrider: "dealt as physical damage"), which a
+  // banished body lets through. Asked of the dive every step, so a target banished on the way sends the
+  // Batrider home instead of blowing him up on nothing. `Notethereal` = "Ethereal units can only be hit by
+  // spells and Magic damage."
+  Auco: [{ kind: "notEthereal", error: "Notethereal" }],
 
   // ── needs an Undead ───────────────────────────────────────────────────────────────────────
   // The sacrifices take a "friendly Undead unit" (both Ubertips, word for word), and both rows
@@ -137,24 +155,29 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   // DataA — the Shade's and the wards'). The line is the game's [Errors] `Cantpolymorphunit` =
   // "This unit is immune to Polymorph." Asked after the summon rule, so a summoned ghost reads
   // the summon line, which is the more general "no".
-  AOhx: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit")], // Shadow Hunter — Hex
-  Aply: [notSummon("Notsummoned"), notMorphImmune("Cantpolymorphunit")], // Sorceress — Polymorph
+  // An ILLUSION is let through and destroyed by it, the mana spent (SpellApi.popIllusion).
+  AOhx: [{ kind: "notSummon", error: "Notsummoned", copies: true }, notMorphImmune("Cantpolymorphunit")], // Shadow Hunter — Hex
+  // …and Polymorph's own cap, `Ply1` "Maximum Creep Level" (DataA = 5): its row lost `nonhero` in
+  // 1.36.2, and a level 6 creep still refuses it ("Resistant Skin and Spell Immunity", the board).
+  Aply: [{ kind: "notSummon", error: "Notsummoned", copies: true }, notMorphImmune("Cantpolymorphunit"), creepLevel(0)], // Sorceress — Polymorph
   // Transmute (issue #204) — the same refusal for a different reason: a summon has no `goldcost`
   // to be melted down into (UnitBalance prices a Water Elemental at 0), so the ultimate would be
   // a kill that pays nothing. Liquipedia (Alchemist): "Can not target summoned units." Its other
   // rule is the creep cap: "Transmute cannot be used on Heroes, or creeps above level
   // <ANtm,DataC1>" — the hero half is the row's own `nonhero`, the level half is DataC (= 5).
-  ANtm: [notSummon("Notsummoned"), creepLevel(2)],
+  ANtm: [{ kind: "notSummon", error: "Notsummoned", copies: true }, creepLevel(2)],
   // The staves — Staff of Preservation (`ANpr`) and Staff of Sanctuary (`ANsa`): "Cannot target
   // summoned units." (Liquipedia, both pages). A Water Elemental has no home to be sent to.
-  ANpr: [notSummon("Notsummoned")],
-  ANsa: [notSummon("Notsummoned")],
+  // A copy hears a line of its own: "Unable to target illusions." ("Everything about Wand of Illusion", 12:44).
+  ANpr: [{ kind: "notSummon", error: "Notsummoned", illusion: "Notillusion" }],
+  ANsa: [{ kind: "notSummon", error: "Notsummoned", illusion: "Notillusion" }],
 
   // ── must take a summon ────────────────────────────────────────────────────────────────────
   // Control Magic — "Takes control of an enemy summoned unit" (HumanAbilityStrings [Acmg]), on
   // the Spell Breaker's own card and on the Gloves of Spell Mastery (`AIcm`, code `Acmg`) alike.
   // `Needsummoned` = "Must target summoned units." — the positive line, not `Notsummoned`.
   // `Nch1` "Maximum Creep Level" (DataA) is declared for `ANch,ACch,Acmg` in AbilityMetaData.
+  Aens: [{ kind: "moveable", error: "Targetmoveable" }], // "Must target moveable units." ("Everything about Ensnare", 2:29)
   Acmg: [summonOnly("Needsummoned"), creepLevel(0)],
 
   // ── creep level caps ──────────────────────────────────────────────────────────────────────
@@ -172,8 +195,15 @@ export const TARGET_RULES: Readonly<Record<string, readonly TargetRule[]>> = {
   AIco: [creepLevel(0)],
   // DEVOUR — `Dev1` **"Max Creep Level"** for `useSpecific = "Adev,ACdv"`, i.e. DataA on both the
   // Kodo's row and the creeps'. Without it a Kodo Beast swallowed a level 10 Dragon whole.
-  Adev: [creepLevel(0)],
-  ACdv: [creepLevel(0)],
+  // …and a DOOMED unit is not to be swallowed: "Unable to devour target." ("Everything about Doom", 9:47).
+  Adev: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }],
+  ACdv: [creepLevel(0), { kind: "notDoomed", error: "Cantdevour" }],
+  // DOOM — DataD "Maximum Creep Level" (5), the Beastmaster's level 6 bear and the figurines' level 6+
+  // summons refused in a player's hands, a level 6 Water Elemental or Frost Wyrm taken (0:20, 1:16).
+  ANdo: [creepLevel(3)],
+  // POSSESSION — `Pos1`, DataA 5, on both editions' rows.
+  Apos: [creepLevel(0)],
+  Aps2: [creepLevel(0)],
 };
 
 /** The rules an ability with this base code carries — empty for most of them. */

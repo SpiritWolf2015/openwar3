@@ -1,6 +1,8 @@
 // First of all on Android: the native bridge (`window.ow3native`) every later module reads.
 import "./platform/android";
 import "./render/frameCap"; // first: the desktop app's 300 fps cap patches requestAnimationFrame
+// …or, in a HEADLESS instance (a hidden window of the test tool), a timer replaces it outright.
+import "./headless/pump";
 // The shared UI kit (packages/ui) first, so the game's own sheet can lay its pieces out.
 import "@openwar3/ui/fonts.css";
 import "@openwar3/ui/ui.css";
@@ -24,6 +26,8 @@ import { movieAvailable, playMovie } from "./ui/moviePlayer";
 import { mountCustomCampaignScreen } from "./ui/fdfCustomCampaign";
 import { mountViewReplayScreen, replayMapPath } from "./ui/fdfViewReplay";
 import { replayBoot, replayBridge } from "./replayBoot";
+import { headlessBoot } from "./headlessBoot";
+import { headlessBridge } from "./headless/bridge";
 import { patchLevel, setPatchLevel } from "./patches";
 import { decodeReplay, fnv64, type Replay, type ReplayView } from "./game/replay";
 import { replaySink } from "./game/replaySink";
@@ -96,6 +100,7 @@ import { loadMapBytes } from "./world/map";
 import { readMapBytes } from "./vfs/mapArchive";
 import { LayeredDataSource } from "./vfs/layered";
 import { MpqDataSource } from "./vfs/mpq";
+import { RECOMMENDED_INSTALL } from "./vfs/version";
 import { ModelViewerScene, type SequenceInfo } from "./render/modelViewer";
 import { MapViewerScene, lastRecordedReplay } from "./render/mapViewer";
 import { matchLinkFrom, type MatchLinkSetup } from "./game/matchLink";
@@ -176,6 +181,10 @@ let menuDebug: { dispose(): void } | null = null;
 // The page's audio. Built once the archives are mounted (every sound is read out of them)
 // and handed on to the match, so the menu and the game share one AudioContext.
 let sounds: SoundBoard | null = null;
+/** A HEADLESS instance (src/headlessBoot.ts): one match, nothing drawn, nothing heard, no menus. */
+const HEADLESS = headlessBridge() !== null;
+/** …and what it is told when its match leaves by itself (the map's EndGame). */
+let headlessExit: (() => void) | null = null;
 let glueAudio: GlueAudio | null = null;
 let meleeConfig: MeleeConfig | null = null; // consumed by the melee initializer (next)
 // The LIVE match's end of the wire, held here because the match outlives the screen that
@@ -235,10 +244,11 @@ async function enterMap(bytes: Uint8Array, name: string): Promise<string> {
   if (vfs) {
     show("map");
     if (!mapScene) mapScene = await MapViewerScene.create(mapCanvas, vfs, sounds);
+    if (HEADLESS) mapScene.setHeadless(true); // before `start` (MapViewerScene.headless)
     // F10 → End Game, or a Quit button — with the score table when the game it leaves is OVER.
     // …except in a REPLAY WINDOW (src/replayBoot.ts), which has no menu to go back to: leaving
     // the replay closes the window.
-    mapScene.onExit = (scores) => (replayBridge() ? replayBridge()!.exit() : exitToMenu(scores));
+    mapScene.onExit = (scores) => (HEADLESS ? headlessExit?.() : replayBridge() ? replayBridge()!.exit() : exitToMenu(scores));
     // A campaign chapter is completed when its script declares the local player the winner —
     // that, and only that, opens the next one.
     mapScene.onLocalVictory = () => {
@@ -254,7 +264,7 @@ async function enterMap(bytes: Uint8Array, name: string): Promise<string> {
     // The F10 menu's Save Game / Load Game (issue #159). A replay window has neither.
     if (!replayBridge()) {
       mapScene.onSaveGame = async (name) => void (await saveCurrentGame(name));
-      mapScene.onLoadGame = (name) => void loadSavedGame(name).catch((err) => console.warn("[save] could not load:", err));
+      mapScene.onLoadGame = (name) => void loadOrExplain(name);
     }
     mapScene.loadMap(bytes);
     mapScene.start();
@@ -733,7 +743,7 @@ function loadSavedScreen(vfs: DataSource): GlueScreenDef {
     chrome: "BattlenetCustomCreate",
     mount: () => mountLoadSavedGameScreen(ui, vfs, installMaps, saveSink(), {
       onCancel: () => void glue.goTo(singlePlayerScreen(vfs)),
-      onLoad: (name) => void loadSavedGame(name).catch((err) => console.warn("[save] could not load:", err)),
+      onLoad: (name) => void loadOrExplain(name),
       refusal: saveLoadRefusal,
     }),
   };
@@ -996,12 +1006,30 @@ function saveLoadRefusal(h: SaveHeader): string | null {
   return null;
 }
 
+/** Load a saved game a player picked, and TELL them when it cannot be: in the message area of the
+ *  match they are still in, or in a box over the menu. It used to reach only the console, and the
+ *  button looked dead. */
+async function loadOrExplain(name: string): Promise<void> {
+  const scene = mapScene;
+  let left = false; // the menu, or the match, has been left for the saved one
+  try {
+    await loadSavedGame(name, () => { left = true; });
+  } catch (err) {
+    console.warn("[save] could not load:", err);
+    const why = err instanceof Error ? err.message : String(err);
+    const vfs = resolver.installSource;
+    if (left) exitToMenu(); // half a match is standing: nothing of it can be played
+    if (scene && !left) scene.sayNotLoaded(why);
+    else if (vfs) void showGlueDialog({ container: ui, vfs, buttons: "ok", dimmed: true, text: why });
+  }
+}
+
 /**
  * LOAD a saved game: put its map on the screen as its own start would — the same file, the same
  * resolved config, the same campaign chapter and balance patch — and hand the scene the save to
  * write over it (`startGame`'s `restore`). Throws with the reason it could not be loaded.
  */
-async function loadSavedGame(name: string): Promise<void> {
+async function loadSavedGame(name: string, onLeave?: () => void): Promise<void> {
   const raw = await saveSink().read(name);
   if (!raw) throw new Error(`there is no saved game named ${name}`);
   const save = await decodeSave(raw);
@@ -1020,14 +1048,20 @@ async function loadSavedGame(name: string): Promise<void> {
   const file = listed ? installMaps.get(listed) : undefined;
   const bytes = file ? new Uint8Array(await file.arrayBuffer()) : vfs ? await chapterBytes(vfs, h.campaign?.key, h.map.path) : null;
   if (!bytes) throw new Error(`The map "${h.map.name}" is not in this install.`);
+  const hash = fnv64(bytes);
+  if (hash !== h.map.hash) console.warn(`[save] ${h.map.path} is not the map this game was saved on (hash ${hash}, saved ${h.map.hash})`);
+  const info = parseMapInfo(bytes, h.map.name);
+  // The balance patch it was played on, for as long as it is played: `exitToMenu` puts the
+  // player's own back, as it does after a replay.
   if (h.patch && h.patch !== patchLevel()) {
+    const was = patchLevel();
     try {
       setPatchLevel(h.patch);
+      patchWas ??= was;
     } catch (err) {
       console.warn(`[save] saved on patch ${h.patch}, which this build does not have:`, err);
     }
   }
-  const info = parseMapInfo(bytes, h.map.name);
   // A chapter is still the chapter: its victory is credited to it, and Continue leads on.
   if (h.campaign) {
     if (!campaigns.length && vfs) campaigns = await loadCampaigns(vfs);
@@ -1037,6 +1071,7 @@ async function loadSavedGame(name: string): Promise<void> {
   } else {
     pendingCampaign = null;
   }
+  onLeave?.();
   if (mapScene) endMatch();
   await startGame(bytes, info, h.config, undefined, undefined, h.map.path, save);
 }
@@ -1283,7 +1318,7 @@ async function watchReplay(replay: Replay): Promise<void> {
   // The BALANCE PATCH the match was played on (src/patches/): a replay is a match on those
   // tables. Put back when the replay is left (`exitToMenu`), never remembered.
   if (h.patch && h.patch !== patchLevel()) {
-    replayPatchWas ??= patchLevel();
+    patchWas ??= patchLevel();
     try {
       setPatchLevel(h.patch);
     } catch (err) {
@@ -1364,7 +1399,8 @@ async function startGame(
   // The map's bytes, read ONCE: the loading screen reads its art out of them first (a map may
   // import its own), and a `File` a browser handed us may not be readable a second time.
   const mapBytes = map instanceof Uint8Array ? map : new Uint8Array(await map.arrayBuffer());
-  const loading = await showLoadingScreen(info, config, mapBytes);
+  // A HEADLESS instance shows no screen and so waits on none (src/headlessBoot.ts).
+  const loading = HEADLESS ? null : await showLoadingScreen(info, config, mapBytes);
   if (gate && loading) {
     gate.onReady = (peer) => loading.setPeerReady(peer);
     // …including anyone who reported while the screen was still being built.
@@ -1497,17 +1533,24 @@ async function startGame(
     // keeps the gate above and the timed beat below.
     // …except a REPLAY, which is watched rather than played, and is played again from its start
     // every time the watcher goes back in time.
-    if (!link && loading && !config.replay) await loading.waitForKey();
-    else await wait(Math.max(MIN_FULL_BAR_MS, START_HOLD_MS - (performance.now() - tailStart)));
-    // Taken away only once the match has actually DRAWN a frame behind it, so the first thing the
-    // player sees is the map and never the black canvas it was on a moment ago.
-    await nextFrame();
-    await nextFrame();
+    if (HEADLESS) {
+      // Nobody is looking: the match begins the moment it is standing.
+    } else {
+      if (!link && loading && !config.replay) await loading.waitForKey();
+      else await wait(Math.max(MIN_FULL_BAR_MS, START_HOLD_MS - (performance.now() - tailStart)));
+      // Taken away only once the match has actually DRAWN a frame behind it, so the first thing the
+      // player sees is the map and never the black canvas it was on a moment ago.
+      await nextFrame();
+      await nextFrame();
+    }
   } finally {
     // The screen goes, and the match begins in the same breath — whatever happened. A load
     // that THREW must not leave a frozen, silent world behind a dead loading screen.
     loading?.dispose();
     loadingCanvas.hidden = true;
+    // …and its drawing buffer goes with it (the next loading screen sizes it again).
+    loadingCanvas.width = 1;
+    loadingCanvas.height = 1;
     mapScene?.holdAtStart(false);
     mapScene?.setLoadingScreen(false);
     sounds?.setLoadingGate(false);
@@ -1702,10 +1745,8 @@ function endMatch(): void {
   // match nothing to draw on.
   if (played) freshMapCanvas();
   meleeConfig = null;
-  // The mixer is the one thing the match could move that isn't the match's to keep: a map's
-  // VolumeGroupSetVolume / SetMusicVolume write to the very groups the player's saved Sound
-  // options do (SoundBoard.endMatch says why it leaves them alone). This is the layer that
-  // knows what the player chose, so this is where their levels come back.
+  // The player's own Sound levels, stated again now that the map's mix is off them
+  // (SoundBoard.endMatch).
   if (sounds) applyAudioOptions(sounds, loadOptions());
   // The match owned the relay connection from the moment the LAN screen handed it over, so
   // leaving the match is what closes it. Skipping this would leave the room listed and the
@@ -1725,15 +1766,15 @@ function endMatch(): void {
  *
  *  `scores` puts the SCORE SCREEN between the two (issue #199) — handed over by every quit that
  *  asks for one (MapViewerScene.leave), and dismissed by its OK. */
-/** The patch level a replay changed, to put back when it is left (`watchReplay`). */
-let replayPatchWas: string | null = null;
+/** The patch level a replay or a saved game changed, to put back when it is left. */
+let patchWas: string | null = null;
 
 function exitToMenu(scores: ScoreTable | null = null): void {
   endMatch();
   replayKeys = null; // a watched replay's save points go with it (they can be hundreds of MB)
-  if (replayPatchWas !== null) {
-    setPatchLevel(replayPatchWas);
-    replayPatchWas = null;
+  if (patchWas !== null) {
+    setPatchLevel(patchWas);
+    patchWas = null;
   }
   // …and back onto the MELEE tables. The menus read object data too — the Custom Game screen's
   // map previews, the hotkey editor's cards, every tooltip — and the set a chapter left behind
@@ -1852,7 +1893,7 @@ async function showMainMenu(vfs: DataSource): Promise<void> {
     mountMainMenu(ui, resolver, {
       onSinglePlayer: () => window.alert(
         "This install is missing the UI\\FrameDef\\Glue files the menus are built from, " +
-        "so the game can't be set up. Re-import a complete Warcraft III (TFT 1.30.4) folder.",
+        `so the game can't be set up. Re-import a complete Warcraft III folder. We recommend ${RECOMMENDED_INSTALL}.`,
       ),
     });
   }
@@ -1886,6 +1927,8 @@ function mountInstall(load: GateLoad): void {
   // Audio: every sound comes out of the archives, so this is the first moment it can exist.
   // The gate button the player just pressed is also the gesture that opens the browser's
   // autoplay gate, so the theme can start with the menu.
+  // …except in a HEADLESS instance, which is heard by nobody: no board, so no sound is decoded.
+  if (HEADLESS) return;
   sounds = new SoundBoard(load.vfs);
   // Honour the volumes/toggles the player saved last time (issue #81) from the very first
   // sound — before the menu theme starts below, so it comes up at the chosen music volume.
@@ -1955,6 +1998,14 @@ startGamepad();
 const webgl = probeWebgl();
 if (!webgl.ok) {
   mountNoWebgl(ui, webgl);
+} else if (headlessBridge()) {
+  // A HEADLESS INSTANCE: one match off the test tool's job, nothing drawn (src/headlessBoot.ts).
+  void headlessBoot(headlessBridge()!, {
+    mountInstall,
+    startGame: (map, info, config, mapPath) => startGame(map, info, config, undefined, undefined, mapPath),
+    scene: () => mapScene,
+    onExit: (fn) => (headlessExit = fn),
+  });
 } else if (replayBridge()) {
   // A REPLAY WINDOW: another version's replay, opened by a later desktop app in this version's
   // own page (src/replayBoot.ts). It watches the one replay it is handed and nothing else.
@@ -2005,6 +2056,7 @@ if (!webgl.ok) {
   lastScores: () => lastScores,
   // SAVED GAMES (issue #159): save the match on screen under a name, and load one by its name.
   saveGame: (name: string) => saveCurrentGame(name),
+  loadGame: (name: string) => loadOrExplain(name),
   loadSavedGame: (name: string) => loadSavedGame(name),
   // Watch a replay out of the replay folder by its file name (issue #158).
   watchReplay: async (name = "LastReplay.o3r") => {

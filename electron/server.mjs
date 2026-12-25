@@ -88,6 +88,9 @@ async function sendFile(res, path) {
   return true;
 }
 
+/** How long `stop()` waits for a relay client to answer its close frame before cutting it off. */
+const STOP_GRACE_MS = 1000;
+
 /**
  * Serve `root` and the relay on one port.
  *
@@ -96,8 +99,11 @@ async function sendFile(res, path) {
  * refuses to launch over a port is worse than one whose address moved. The address it settled on
  * is returned — until the UDP beacon lands (docs/multiplayer.md), that is the number a second
  * machine types, so it must be reported rather than assumed.
+ *
+ * `waitMs` is how long to go on asking for `port` itself first. The desktop game does, because the
+ * port is part of the page's origin and its localStorage (profiles, options) is filed under that.
  */
-export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0" } = {}) {
+export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0", waitMs = 0 } = {}) {
   // The handshake tells the client where other machines can reach this game — and, when it
   // cannot be reached at all, that it cannot. We bind every interface, so for the desktop app
   // that means "this computer is not on a network" rather than a switch somebody forgot.
@@ -142,7 +148,15 @@ export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0
   });
 
   let bound = null;
-  for (const candidate of [port, port + 1, port + 2, port + 3, 0]) {
+  const deadline = Date.now() + waitMs;
+  while (bound === null && Date.now() < deadline) {
+    try { await listen(port); bound = http.address().port; }
+    catch (err) {
+      if (err.code !== "EADDRINUSE") throw err;
+      await new Promise((again) => setTimeout(again, 200));
+    }
+  }
+  if (bound === null) for (const candidate of [port, port + 1, port + 2, port + 3, 0]) {
     try { await listen(candidate); bound = http.address().port; break; }
     catch (err) { if (err.code !== "EADDRINUSE") throw err; }
   }
@@ -154,8 +168,23 @@ export async function startServer({ root, port = PREFERRED_PORT, host = "0.0.0.0
     protocol: PROTOCOL_VERSION,
     async stop() {
       stopSweep();
+      // `wss.close()` leaves open sockets alone (ws 8), and `http.close()` then waits for every
+      // client to hang up by itself — a connected LAN peer held the app's quit open until it
+      // did (PR #487). So every client is told with a proper close frame (1001, "going away"),
+      // and one that has not finished the handshake within STOP_GRACE_MS is cut off.
+      const clients = [...wss.clients];
+      await Promise.all(clients.map((ws) => new Promise((done) => {
+        if (ws.readyState === ws.CLOSED) return done();
+        const timer = setTimeout(() => { ws.terminate(); done(); }, STOP_GRACE_MS);
+        ws.once("close", () => { clearTimeout(timer); done(); });
+        ws.close(1001, "Server shutting down");
+      })));
       wss.close();
-      await new Promise((done) => http.close(done));
+      const closed = new Promise((done) => http.close(done));
+      // Node 18.2 and up. The 32-bit Linux shell is Node 16 (docs/linux.md), where a page's
+      // kept-alive request can hold `close` open: there the wait is bounded and the exit ends it.
+      if (http.closeAllConnections) http.closeAllConnections();
+      await Promise.race([closed, new Promise((done) => setTimeout(done, STOP_GRACE_MS))]);
     },
   };
 }

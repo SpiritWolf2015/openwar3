@@ -83,6 +83,7 @@ export interface SavedScriptDestructible {
   life: number;
   removed: boolean;
   invulnerable: boolean;
+  hidden?: boolean;
   tree: number;
   body: number;
 }
@@ -105,6 +106,13 @@ export interface SavedScene {
   userControl?: boolean;
   /** Every map destructible's life, by its .doo id — the scene keeps it, the script reads it. */
   destructibles?: Array<[number, number]>;
+  /** The clip a SCRIPT last set on a map destructible (`SetDestructableAnimation`) and the game
+   *  time it was set: [.doo id, clip pattern, at, hold]. A lift's DECK is read off it (Brown
+   *  Elevator's raised and dropped cells — MapViewerScene.deckLift), so it is the match's. */
+  destClips?: Array<[number, string, number, boolean]>;
+  /** What a script did to a MAP destructible beside its life — `RemoveDestructable`,
+   *  `SetDestructableInvulnerable`, `ShowDestructable` — for the ones it touched. */
+  destFlags?: Array<[id: number, removed: boolean, invulnerable: boolean, hidden: boolean]>;
   destSimIds?: Array<[number, number]>;
   /** The destructibles a SCRIPT made (`CreateDestructable`), which the map's layout does not
    *  have — see MapViewerScene.restoreScriptDestructibles. */

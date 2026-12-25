@@ -355,6 +355,13 @@ export function registerWorldNatives(rt: Runtime): void {
   };
   const byName = (c: NativeCtx, unitV: JassValue, orderV: JassValue, kind: "immediate" | "point" | "target", x: number, y: number, targetV: JassValue): JassValue => {
     const order = orderStr(orderV);
+    // A unit type's NAME is an order too — "footman" trains one, "custom_h00A" told to a builder
+    // raises one — and it is what blizzard.j's OrderId2StringBJ hands back for such an order. The
+    // name is asked for as written: a map's own rawcode is case-sensitive.
+    if (order && !orderIdOf(order) && orderV.k === "string") {
+      const typeId = c.rt.hooks?.unitTypeByName?.(orderV.s);
+      if (typeId) return issue(c, unitV, "", rawcodeToInt(typeId), kind, x, y, targetV);
+    }
     return issue(c, unitV, order, orderStringToId(order), kind, x, y, targetV);
   };
   const byId = (c: NativeCtx, unitV: JassValue, idV: JassValue, kind: "immediate" | "point" | "target", x: number, y: number, targetV: JassValue): JassValue => {
@@ -365,13 +372,20 @@ export function registerWorldNatives(rt: Runtime): void {
   def(rt, "IssueImmediateOrderById", (c, a) => byId(c, a[0], a[1], "immediate", 0, 0, JNULL));
   def(rt, "IssuePointOrder", (c, a) => byName(c, a[0], a[1], "point", asNum(a[2]), asNum(a[3]), JNULL));
   def(rt, "IssuePointOrderById", (c, a) => byId(c, a[0], a[1], "point", asNum(a[2]), asNum(a[3]), JNULL));
+  // A point order at NO location — null, or one already removed — is no order at all: it answers
+  // false and the unit goes on with what it was doing. Founders of the North re-orders all of its
+  // wandering townsfolk every 600 s (`rHv`), and sets the destination only for one standing in a
+  // town rect; for everybody on the road between towns the variable still holds the location the
+  // unit before freed. Read as (0, 0) that marched them to the middle of the map and left them
+  // there (the reported "Leonardo stuck at that exact spot"). Inferred from that script, not
+  // measured; GetLocationX/Y of a null location still answer 0.
   def(rt, "IssuePointOrderLoc", (c, a) => {
     const loc = c.rt.data<{ x: number; y: number }>(a[2]);
-    return byName(c, a[0], a[1], "point", loc?.x ?? 0, loc?.y ?? 0, JNULL);
+    return loc ? byName(c, a[0], a[1], "point", loc.x, loc.y, JNULL) : jBool(false);
   });
   def(rt, "IssuePointOrderByIdLoc", (c, a) => {
     const loc = c.rt.data<{ x: number; y: number }>(a[2]);
-    return byId(c, a[0], a[1], "point", loc?.x ?? 0, loc?.y ?? 0, JNULL);
+    return loc ? byId(c, a[0], a[1], "point", loc.x, loc.y, JNULL) : jBool(false);
   });
   def(rt, "IssueTargetOrder", (c, a) => byName(c, a[0], a[1], "target", 0, 0, a[2]));
   def(rt, "IssueTargetOrderById", (c, a) => byId(c, a[0], a[1], "target", 0, 0, a[2]));
@@ -394,7 +408,12 @@ export function registerWorldNatives(rt: Runtime): void {
   // Order id ↔ string vocabulary (OrderId/String2OrderId → int, OrderId2String → string).
   def(rt, "OrderId", (_c, a) => jInt(orderIdOf(orderStr(a[0]))));
   def(rt, "String2OrderId", (_c, a) => jInt(orderIdOf(orderStr(a[0]))));
-  def(rt, "OrderId2String", (_c, a) => jStr(orderIdToString(asInt(a[0]))));
+  // NULL for an id that names no order, never "": blizzard.j's OrderId2StringBJ falls back on
+  // UnitId2String ("Check to see if it's a (train) unit order") only `if (orderString != null)` fails.
+  def(rt, "OrderId2String", (_c, a) => {
+    const s = orderIdToString(asInt(a[0]));
+    return s ? jStr(s) : JNULL;
+  });
   def(rt, "GetUnitCurrentOrder", (c, a) => {
     const u = unit(c, a[0]);
     return jInt(u && u.simId >= 0 ? c.rt.hooks?.getUnitCurrentOrder?.(u.simId) ?? 0 : 0);

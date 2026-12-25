@@ -3,9 +3,9 @@ import { MELEE } from "../../data/gameplayConstants";
 import { PrimaryAttribute } from "../../data/enums";
 import type { ItemDef } from "../../data/items";
 import type { PlayableRace } from "../../data/races";
-import { ITEM_REGEN_GROUP, type SimUnit } from "../../sim/world";
+import { ITEM_REGEN_GROUP, shelfOf, type SimUnit } from "../../sim/world";
 import { isOrbCode } from "../../sim/orbs";
-import { near, type CasterView } from "../casting";
+import { isScriptHelper, near, type CasterView } from "../casting";
 import { HERO_KILL_HP } from "./targeting";
 import type { PlusProfile } from "./profile";
 import { MELEE_INSANE } from "../ids";
@@ -152,8 +152,8 @@ const USE_OF: Readonly<Record<string, Use>> = {
   // what it buys is not a percentage: an illusion is another body in the line, it is what the
   // camp swings at instead of the hero, and it hurts nothing — so the whole of its value is
   // being in front of the party when the blows start landing. `targs1` is "ground,air,friend,
-  // self", so it is aimed at one of OURS (see `toCopy`), and the copy arrives at full hit
-  // points however hurt the original is (docs/illusions.md `initIllusion`).
+  // self", so it is aimed at one of OURS (see `toCopy`), and the copy arrives with the hit
+  // points the original has left (docs/illusions.md `initIllusion`).
   AIil: "illusion",
 
   // --- make the fight better ----------------------------------------------------------------
@@ -1102,6 +1102,7 @@ const STACKS = new Set<string>([
   "AIat", // Claws of Attack — +damage
   "AIde", // Ring of Protection — +armour
   "AIab", // the stat items — +agi/+int/+str
+  "Aamk", // …and Attribute Bonus, the same row, where a map puts the hero skill on an item
   "AIas", // Gloves of Haste — +attack speed
   "Arel", // Ring of Regeneration / Health Stone — +hp per second
   "AIrm", // Sobi Mask and the wands — +mana per second
@@ -1159,7 +1160,7 @@ const SHARE_PERIOD = 2;
 const SHARE_REACH = 1500;
 /** `attrOf`: the ability codes whose data columns are an attribute raise — the carried stat item
  *  and the three single-attribute tomes (sim/world.ts `itemBonuses`, `applyPowerup`). */
-const ATTRIBUTE_CODES: ReadonlySet<string> = new Set(["AIab", "AIam", "AIim", "AIsm"]);
+const ATTRIBUTE_CODES: ReadonlySet<string> = new Set(["AIab", "Aamk", "AIam", "AIim", "AIsm"]);
 /** `giveToItsHero`: the orc's carry, and the two item codes that go to him — Claws of Attack
  *  (`AIat`, +damage) and Gloves of Haste (`AIas`, +attack speed). */
 const BLADEMASTER = "Obla";
@@ -1378,7 +1379,7 @@ export class PlusItems {
     // would this help" takes `friends`, and everything that asks "who can I order" takes `own`.
     const friends: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) {
         own.push(u);
         friends.push(u);
@@ -1430,7 +1431,7 @@ export class PlusItems {
     const foes: SimUnit[] = [];
     const friends: SimUnit[] = [];
     for (const u of this.view.world.units.values()) {
-      if (u.hp <= 0) continue;
+      if (u.hp <= 0 || isScriptHelper(u)) continue;
       if (u.owner === this.view.player) {
         own.push(u);
         friends.push(u);
@@ -1998,6 +1999,12 @@ export class PlusItems {
       if (use) return use;
     }
     return this.fallbackRow(def)?.use ?? null;
+  }
+
+  /** Has this file a card for the item — is it pressed by a rule of its own rather than by the guess
+   *  below? A map AI with its own rules for the rest asks (test-of-balance/index.ts `activePass`). */
+  scripted(def: ItemDef): boolean {
+    return this.useOf(def) !== null && !this.fallbackRow(def);
   }
 
   /** The row an UNSCRIPTED item is pressed for, and as what — see `NOT_COMBAT`. Only asked once
@@ -2673,10 +2680,10 @@ export class PlusItems {
    *
    * `[AIil] targs1` is "ground,air,friend,self", so the double is made of one of OUR SIDE's —
    * an ally's Tauren as readily as our own, since the sim answers `friend` with `hostile` (file
-   * header, fact 4) and the copy is OURS however it was made. It arrives at FULL hit points
-   * however hurt the original is (`initIllusion`, docs/illusions.md). What the double is FOR is soaking blows that would otherwise land on the
-   * party — it deals no damage at all — so the only thing worth reading is how much punishment
-   * the copy can stand, which is `maxHp` and not the original's current health.
+   * header, fact 4) and the copy is OURS however it was made. It arrives with the
+   * hit points the original has LEFT (`initIllusion`, docs/illusions.md). What the double is FOR
+   * is soaking blows that would otherwise land on the party — it deals no damage at all — so the
+   * only thing worth reading is how much punishment the copy can stand: the original's `hp`.
    *
    * It takes DOUBLE damage (`DataB` = 2), which does not change the ordering: twice the hit
    * points is still twice the blows absorbed. A Tauren's copy outlasts a Tauren Chieftain's, so
@@ -2692,7 +2699,7 @@ export class PlusItems {
     for (const o of friends) {
       if (o.building || o.isPeon || o.isIllusion || o.hp <= 0) continue;
       if (range > 0 && Math.hypot(o.x - u.x, o.y - u.y) > range) continue;
-      if (o.maxHp > best.maxHp) best = o;
+      if (o.hp > best.hp) best = o;
     }
     return best;
   }
@@ -2734,7 +2741,7 @@ export class PlusItems {
     // doubles (they are our units and our charges), and what may be COPIED is our whole side.
     const friends: SimUnit[] = [];
     for (const o of this.view.world.units.values()) {
-      if (o.hp <= 0) continue;
+      if (o.hp <= 0 || isScriptHelper(o)) continue;
       if (o.owner === this.view.player) {
         own.push(o);
         friends.push(o);
@@ -3659,6 +3666,6 @@ export class PlusItems {
    *  latter (docs/computer-plus.md). */
   private sells(shop: SimUnit, itemId: string): boolean {
     if (this.view.wares(shop.typeId).includes(itemId)) return true;
-    return (shop.building?.stock?.has(itemId) ?? false);
+    return (shelfOf(shop)?.stock?.has(itemId) ?? false);
   }
 }

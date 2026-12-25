@@ -195,7 +195,8 @@ export interface RenderUnit {
   readonly bonusAgi: number;
   readonly bonusInt: number;
   /** Summon timer. Masked with the illusion tell on the wire — an enemy clicking a Mirror
-   *  Image must see an ordinary hero, and a ticking expiry bar is itself the answer. */
+   *  Image must see an ordinary hero, and a ticking expiry bar is itself the answer.
+   *  An enemy's REAL summon keeps the flag and crosses with its clock at 0. */
   readonly isSummon: boolean;
   readonly summonLeft: number;
   readonly summonMax: number;
@@ -226,6 +227,8 @@ export interface RenderUnit {
    *  .swingFollowThrough) — the attack clip plays out instead of snapping to a stand. */
   readonly swingFollowThrough: boolean;
   readonly chopSeq: number;
+  /** Diving at his target to blow himself up (SimUnit.diving): no bar. */
+  readonly diving?: boolean;
   /** Live move speed — the walk clip is re-rated against the model's authored gait. */
   readonly speed: number;
   /** `SimOrder` on the sim side and a plain string on the wire; the renderer only ever

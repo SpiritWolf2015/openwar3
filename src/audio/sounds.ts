@@ -282,6 +282,8 @@ interface ModelSounds {
    *  ReincarnationTarget.mdx's `SNDXAORE` on the Death a held effect ends on). */
   standWindow: [number, number] | null;
   deathWindow: [number, number] | null;
+  /** …and of its "Death Spell", for the few units that blow themselves up. */
+  deathSpellWindow: [number, number] | null;
 }
 
 /** A live `sound` handle the script started (StartSound). The nodes arrive a tick late —
@@ -426,6 +428,8 @@ export class SoundBoard {
   /** The playlist's way back after a StopMusic — see stopMusic. */
   private musicReturn: ReturnType<typeof setTimeout> | null = null;
   private thematic: Track | null = null;
+  /** The channel token of a thematic still DECODING, or -1 (`thematicActive`). */
+  private thematicGen = -1;
   /** A thematic track cued while the loading gate was shut — see `setLoadingGate`. */
   private pendingThematic: { file: string; fromMs: number } | null = null;
   private skins: Map<string, Map<string, string>> | null = null;
@@ -904,6 +908,23 @@ export class SoundBoard {
     return played;
   }
 
+  /** Every sound a unit's "Death Spell" clip passes over: the Batrider's `SNDXAUCO` →
+   *  "UnstableConcoction" (TrollBatriderSuicideAttack1.wav), the Goblin Sapper's `SNDxDGSP`. False when the
+   *  model has no such clip or parks nothing in it. */
+  playModelDeathSpell(modelArt: string, at?: SoundPos): boolean {
+    if (!modelArt) return false;
+    const ms = this.resolveModelSounds(modelArt);
+    const w = ms.deathSpellWindow;
+    if (!w) return false;
+    let played = false;
+    for (const [code, c] of ms.clipByCode) {
+      if (!(ms.eventTimes.get(code) ?? []).some((t) => t >= w[0] && t <= w[1])) continue;
+      this.playPool(c, "spell", at);
+      played = true;
+    }
+    return played;
+  }
+
   playModelAbilityEvent(modelArt: string, code: string, at?: SoundPos): boolean {
     if (!modelArt || !code) return false;
     const clip = this.resolveModelSounds(modelArt).abilityByCode.get(code.toUpperCase());
@@ -935,8 +956,13 @@ export class SoundBoard {
   /** Play a spell's cast/effect sound. Prefers the effect model's own embedded SND "A"
    *  event (see playModelSound), and only then falls back to a WAV that ships in the
    *  effect model's folder (HolyBoltSpecialArt.mdx → HolyBolt.wav, HealTarget.mdx →
-   *  HealTarget.wav, AvatarCaster.mdx → Avatar.wav, …), then a curated fallback path. */
-  playSpellSound(arts: string[], fallback?: string, at?: SoundPos): void {
+   *  HealTarget.wav, AvatarCaster.mdx → Avatar.wav, …), then a curated fallback path.
+   *
+   *  `bed` is the WAV the cast's own FIELD is already looping (updateFieldLoops), if any, and
+   *  it is never the cast's sound as well. It lies in the same folder, so a spell whose folder
+   *  holds nothing else — Cloud: CloudOfFog\CloudOfFogLoop1.wav, and a model with no event —
+   *  opened by playing its own bed over its own bed, once more for every caster of it. */
+  playSpellSound(arts: string[], fallback?: string, at?: SoundPos, bed = ""): void {
     // The model ARRIVING (playModelBirthSound): its Birth clip's events, and only those. A cast
     // is the moment an effect model is born, and a three-act buff model parks its END in the
     // same file — DivineShieldTarget.mdx keys `SNDXAHDI` (DivineShield.wav) at Birth and
@@ -961,7 +987,8 @@ export class SoundBoard {
       // (Abilities\Spells\Undead\Sleep\SleepBirth1.wav, Blink\BlinkBirth1.wav,
       // Voodoo\BigBadVoodooSpellBirth1.wav, HealingSpray\HealingSprayBirth1.wav). Without
       // them those spells cast in silence: nothing in their folder matches base or "1".
-      const paths = this.folderSounds("cast", art, ["", "1", "2", "3", "Cast", "Target", "Caster", "Birth", "Birth1", "Birth2", "Death"]);
+      const paths = this.folderSounds("cast", art, ["", "1", "2", "3", "Cast", "Target", "Caster", "Birth", "Birth1", "Birth2", "Death"])
+        .filter((p) => !bed || p.toLowerCase() !== bed.toLowerCase());
       if (paths.length) {
         this.playPool({ paths, ...meta }, "spell", at);
         return;
@@ -1015,7 +1042,7 @@ export class SoundBoard {
     const key = modelArt.toLowerCase();
     const cached = this.modelSounds.get(key);
     if (cached) return cached;
-    const out: ModelSounds = { attack: [], launch: [], impact: [], ability: [], death: [], abilityByCode: new Map(), spellByCode: new Map(), eventTimes: new Map(), clipByCode: new Map(), birth: null, standWindow: null, deathWindow: null };
+    const out: ModelSounds = { attack: [], launch: [], impact: [], ability: [], death: [], abilityByCode: new Map(), spellByCode: new Map(), eventTimes: new Map(), clipByCode: new Map(), birth: null, standWindow: null, deathWindow: null, deathSpellWindow: null };
     this.modelSounds.set(key, out); // memoize up-front so a missing/broken model isn't re-parsed
     const bytes = this.vfs.rawBytes(modelArt);
     if (!bytes) return out;
@@ -1030,8 +1057,11 @@ export class SoundBoard {
     if (birth) out.birth = [birth.interval[0], birth.interval[1]];
     const stand = model.sequences.find((q) => /^stand/i.test(q.name));
     if (stand) out.standWindow = [stand.interval[0], stand.interval[1]];
-    const death = model.sequences.find((q) => /^death/i.test(q.name));
+    // Not the "Death Spell" a self-destroying unit goes by: the Sapper lists that one first (unitAnims.ts `death`).
+    const death = model.sequences.find((q) => /^death(?!\s*spell)/i.test(q.name)) ?? model.sequences.find((q) => /^death/i.test(q.name));
     if (death) out.deathWindow = [death.interval[0], death.interval[1]];
+    const spell = model.sequences.find((q) => /^death\s*spell/i.test(q.name));
+    if (spell) out.deathSpellWindow = [spell.interval[0], spell.interval[1]];
     for (const evt of model.eventObjects) {
       // Event-object names are "SND" + a 1-char separator + a 4-char code ("SNDXKRIF").
       if (evt.name.substring(0, 3) !== "SND") continue;
@@ -1631,7 +1661,9 @@ export class SoundBoard {
     // allowed to start up underneath.
     const gen = this.claimMusicChannel();
     this.musicCueing = false;
+    this.thematicGen = gen;
     void this.startTrack(paths[0], fromMs / 1000).then((t) => {
+      if (this.thematicGen === gen) this.thematicGen = -1;
       if (gen !== this.musicGen) {
         if (t) try { t.src.stop(); } catch { /* not started */ }
         return;
@@ -1646,6 +1678,16 @@ export class SoundBoard {
         };
       }
     });
+  }
+
+  /** Whether a theme holds the channel now, or is on its way to (cued, decoding). */
+  thematicActive(): boolean {
+    return !!this.thematic || !!this.pendingThematic || (this.thematicGen >= 0 && this.thematicGen === this.musicGen);
+  }
+
+  /** StopMusic has the playlist off the air (it comes back by itself — see stopMusic). */
+  musicStopped(): boolean {
+    return this.musicPaused;
   }
 
   endThematicMusic(): void {
@@ -2071,6 +2113,17 @@ export class SoundBoard {
     this.applyMusicGain();
   }
 
+  /** The mix the SCRIPT set (SetMusicVolume, VolumeGroupSetVolume), for a saved game. */
+  scriptMix(): { music: number; groups: number[] } {
+    return { music: this.musicVolume, groups: [...this.groups] };
+  }
+
+  restoreScriptMix(mix: { music: number; groups: number[] }): void {
+    this.musicVolume = mix.music;
+    for (let g = 0; g < VOLUME_GROUPS; g++) this.groups[g] = mix.groups[g] ?? 1;
+    this.applyMusicGain();
+  }
+
   /** VolumeGroupReset — back to full on every group. */
   resetVolumeGroups(): void {
     this.groups.fill(1);
@@ -2090,11 +2143,9 @@ export class SoundBoard {
    *  means nothing outside the match, and left standing it would hand the next match's
    *  playlist lookup the last game's race until its own main() happened to overwrite it.
    *
-   *  The MIXER is deliberately not touched. A map's `VolumeGroupSetVolume` / `SetMusicVolume`
-   *  write to the same groups the player's saved Sound options do (data/options.ts
-   *  `applyAudioOptions`), so resetting them here would silently discard the settings rather
-   *  than the map's overrides. Putting the player's own levels back is the caller's job, and
-   *  it is the only layer that knows them — see main.ts `exitToMenu`. */
+   *  The map's own MIX goes too: its `VolumeGroupSetVolume` / `SetMusicVolume` are kept apart
+   *  from the player's Sound options (`setUserVolumes`), so nothing but this puts them back — a
+   *  map that turned its music down left the menu, and the next match, as quiet. */
   endMatch(): void {
     // Every sustained loop, named or by-path, plus the ones still queued behind a decode.
     for (const src of this.loops.values()) {
@@ -2119,6 +2170,8 @@ export class SoundBoard {
     this.musicList = [];
     this.fadeOutTrack(this.thematic, false);
     this.thematic = null;
+    this.pendingThematic = null;
+    this.restoreScriptMix({ music: 1, groups: [] });
     this.musicSkin = "Default";
     this.listener = null; // no camera any more; a 3D sound has nothing to be panned against
   }

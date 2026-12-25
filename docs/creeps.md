@@ -4,8 +4,8 @@ Read this before touching `tickCreep` / `threatTier` / `creepScore` / `bestCreep
 [`src/sim/world.ts`](../src/sim/world.ts), the creep caster in [`src/ai/creeps.ts`](../src/ai/creeps.ts),
 or the creep seeding in `RtsController.trySeed`. Almost nothing here is a tuning value: a camp's
 behaviour is a handful of RULES that players have measured for twenty years, and each one is
-quoted next to the code that carries it. The checks are `tools/sim-creep-sleep-test.cjs`,
-`tools/sim-creep-spells-test.cjs` and `tools/sim-creep-behaviour-test.cjs` (`pnpm sim:test`), the
+quoted next to the code that carries it. The checks are `tools/tests/sim-creep-sleep-test.cjs`,
+`tools/tests/sim-creep-spells-test.cjs` and `tools/tests/sim-creep-behaviour-test.cjs` (`pnpm sim:test`), the
 last two built from the install's own unit and ability rows.
 
 ## Sources
@@ -23,6 +23,10 @@ For what no file states:
 - **Wowpedia, "Creep"** — the classic battle.net creep-basics text plus the 1.03/1.10 patch notes
   (level 6+ resistance, level 7+ intelligence, "creeps that are not in combat now ignore flying
   units"), the "500 or 200" acquisition note and the tower-retreat line.
+- **Ark's "AoW creeping" videos** — Concealed Hill (RJqyO69cm_c), Last Refuge (mn1Lfdy4HQY),
+  Terenas Stand (KaJV2OnvsJ8), Amazonia (iC2shWUy4Eg), Echo Isles (GSyVOphFdMY) and the Ancient of
+  War episode (Ncnkl6u4e7U), plus an Echo Isles replay in slow motion (KaPPmaWIpgs). What he says,
+  and what the camps on screen do frame by frame: "Creeping with an Ancient of War" below.
 - **Hive 15660 ("Creep Camp")** — the editor's "Camp (200)" setting; Hive 193280 (Boris_Spider)
   for when a caster presses a button, shared with the melee AI (docs/melee-ai.md).
 
@@ -39,9 +43,12 @@ For what no file states:
 | **Level 6+** take a spell's HERO duration ("Hero magic resistance"). | patch 1.03 | `dur()` in spells.ts |
 | A resting camp **ignores a flyer under a plain move**; one that stops overhead, or attack-moves, is fair game. | patch 1.10; Wowpedia | `bestCreepTarget(idle)` |
 | A **poisoner** (Envenomed Weapons / Slow Poison / Poison Sting) turns to the nearest unpoisoned body after each victim wears its poison, before the ladder — out of everything in its fight range **and everything fighting its camp wherever it stands** (an attack on any camp-mate, or a camp-mate's target), bounded only by `MaxGuardDistance` from its post. The return fire of a body it has already poisoned does not pull it back. | Wowpedia; 176 ("all your units"); maintainer | `unpoisonedTarget`, `fightsCamp`, tickCreep, `provoke` |
+| **An Ancient ON ITS FEET** (uprooted, the transition over) is the rung above "attacking the camp", whether it has struck or not, and takes a camp off a target it is focusing; planted, or still pulling its roots up, it is a building the camp runs past. | Ark's AoW guides, issue #480 | `uprootedAncient`, `CREEP_ANCIENT_TIER`, `creepHoldsFocus`, `creepTargetOver` |
+| A creep does not give up a **chase** for something that threatens nobody (a building not hitting the camp, a worker): only for another threat. And a building that cannot walk is "attacking the camp" only when the creep is inside its REACH, not when it is merely aimed at one. | Ark's AoW guides, issue #480 | `worthTheChase`, `attackingCreeps` |
 | A creep on a **tower** breaks off under **60 %** of its own health and does not return fire on it while walking home. | Wowpedia | `CREEP_TOWER_FLEE_HP`, tickCreep, `provoke` |
 | **Ensnare** goes on non-heroes that ENTER its 500 after the fight began; what was already inside is exempt, and so is anything the camp has already netted once. It is a TARGET spell (`[Aens]`/`[ACen]` carry no `Orderon`), so the creep caster presses it and asks the rule in its target pick (`CasterView.refuses`). A rule about how the camp CHOOSES — a direct order is never refused by it. | 176; the func rows | `SimUnit.ensnareSeen`, `trackEnsnareSeen`, `noteEnsnared`, `creepNetRefused` |
-| **Lightning Shield** wants the wearer TOUCHING two others (three within `Area1` 160, edge to edge, and a BUILDING counts — the Ancient of War). **Purge** prefers a summon. **Hurl Boulder** prefers the hero. **Slam** wants three. | 176; warcraft-gym | `CAST_RULES` in casting.ts |
+| **Lightning Shield** wants the wearer TOUCHING two others (three within `Area1` 160, edge to edge, and a BUILDING counts — the Ancient of War). **Hurl Boulder** prefers the hero. **Slam** wants three. | 176; warcraft-gym | `CAST_RULES` in casting.ts |
+| **Purge** goes on somebody FIGHTING the camp, a summon first: a Water Elemental moved in without attacking is passed over for "one of your other units". It never lands on a body wearing the camp's own Lightning Shield (it would strip it), and the shield is asked for BEFORE it, whatever the card's order: one arrow, one shield, no Purge. | 176; Ark's AoW guides (Amazonia, the wizard's mana bar; Terenas Stand) | `creepPurgeRefused`, `first` in casting.ts |
 | **The Lightning Shield creep trick**: the Renegade Wizard never shields a unit its OWN side stands beside, itself included — the shield would burn them. So it must be "attacked from afar" (melee alone takes "finesse": the attacker is touching the wizard), and the shielded unit is then walked into the camp. A shield's kills belong to whoever OWNS the shield — the wizard's pay no experience or bounty, a player's Shaman's do — **and stay that way after the caster dies**. | 176; maintainer | `touching`/`spares` in casting.ts, `burnsOwn`; `shieldCasters`/`killerUnit` in world.ts |
 | **Frost Armor / Inner Fire / Bloodlust** (any friendly autocast that is not a heal) go on the ally IN THE FIGHT — the one under attack first, then one that is swinging — and **never on the caster while there is anybody else**: an Ogre Magi buffs the Ogres and takes its own Bloodlust as the last one standing. A buff already worn is not work, so the second cast finds the second body. | warcraft-gym; maintainer vs. the real client | `autocastTarget`, `fightSides`, `autocastWants` |
 | A creep that is **HIDING gets up when its camp is attacked** — the meld is lying in wait, and so is the Hold Position it parked the unit on. | Liquipedia (Hide); maintainer | `unhideCreep`, `tickCreep`, `alertCamp`, `provoke`, `tickAutoMeld` |
@@ -49,11 +56,13 @@ For what no file states:
 | **Slow** (the Kobold Geomancer's `ACsw`) goes on the camp's FIGHT before anything nearer: the body the caster is itself swinging at (the one that walked in or opened on the camp), then anybody else in the fight, never one already slowed. The slowed body is then the camp's to hunt until the Slow wears off — the rung above "attacking the camp", and it breaks a held focus. | maintainer, issue #176 | `autocastTarget` (`campFight`), `autocastWants`, `slowedByCreeps`, `CREEP_SLOWED_TIER` |
 | A creep's (and a computer's) autocasts are **ARMED, all of them** — the one-at-a-time rule is a player's button. The Geomancer runs Slow AND Abolish Magic; neither is ever pressed as a deliberate cast. Abolish Magic finds work only in a CLOCKED buff: an aura's refresh clock is not one, or a camp facing a Paladin dispels a Devotion Aura that is back half a second later until its mana is gone. | Hive 193280 post 20; issue #176 | `SimWorld.armAutocast`, `AiCaster.armAutocasts`, `clockedBuff`, `worthDispelling` |
 | A creep **casts only while its camp is in a fight**; Heal is the one autocast it runs at rest. A casting creep counts as fighting. | (the whole reason a camp does not Cyclone passers-by) | `creepInFight`, `creepAggroed`, `tickAutocast`, `CreepView.engaged` |
+| A PLAYER's idle unit lets a camp be until the camp is in a fight; a **town the script sets against the creeps** (Neutral Passive, `ALLIANCE_PASSIVE` off) does not wait: its towers and guards open on any creep in reach that is not asleep. | Founders of the North 1.24 as played on the original | `leavesCampBe` |
 | **Sleep**, **call for help**, leash and return, the placement and shop notifications. | MiscGame/MiscData; creep basics | `tickCreep`, `alertCamp`, `notifyCreepsOf*` — see the code |
 | A creep dozes off only once its **camp is quiet**: no camp-mate attacking or casting (at any enemy, not only one it could fight itself), nothing hostile with its attack on the camp, and no member struck for `CREEP_SLEEP_CALM` (3 s). A camp whose fight has ended still sleeps straight away after that. The 3 s is ours (the maintainer's) — no file states a sleep delay. | maintainer | `CREEP_SLEEP_CALM`, `campQuiet`, `SimUnit.struckAt`, tickCreep |
+| An **attack-move passes a SLEEPING camp by**: a player's army neither picks a sleeper nor wakes the camp, and an attack ordered on the creep itself does both. A computer's seat is excepted, since both AIs creep with attack-moves. | maintainer (bug report) | `leftSleeping`, `attackMoveTarget`, `tickAttackMove` |
 | **What a CAMP is**: creeps whose posts, as the map PLACED them, chain within **26 pathing cells (832)** of each other — `CreepCampPathingCellDistance`, not `CreepCallForHelp`'s 600. On Test Area.w3x the real client pulls a Gnoll camp 826 from a Forest Troll camp into a fight with the trolls (every Gnoll 827–1002 from the troll struck; recorded at night, but the link is a fact about the posts, not the clock). The minimap's camp markers are a different grouping: that same client marks the two camps separately. | `Units\MiscData.txt`; the real 1.30.4 client (developer's recording, 2026-12-18) | `CREEP_CAMP_LINK`, `sameCamp`, `SimUnit.campPostX/Y` |
 | **A camp acts as one unit**: every creep in a fight speaks for its camp — an originator for the creeps round its own post, a helper for the creeps round the post that CALLED it (so the call still never hops, issue #55). A creep that loses its target rolls onto the next inside its fight range instead of standing down. | Battle.net creep basics | `campFightAnchor`, `joinCampFight`, `SimUnit.campCallX/Y`, `reacquireOrStop` |
-| **A PLAYER's camp calls for help too** (`CallForHelp` 600, beside the creeps' `CreepCallForHelp`): a hit on a player-owned unit OR BUILDING sends that owner's idle, armed non-workers within 600 of it at the attacker, leashed as a fight they picked themselves. This is what an RPG's Player 12 "creeps" are — WarChasers' Gnoll Huts spawn Player 12 Murlocs, and a hero shooting the hut from outside their 400 used to be left alone. Not the victim's allies; not a unit on Hold or already fighting. | MiscGame; Hive 119830 | `callForHelp`, `provoke`; `tools/sim-call-for-help-test.cjs` |
+| **A PLAYER's camp calls for help too** (`CallForHelp` 600, beside the creeps' `CreepCallForHelp`): a hit on a player-owned unit OR BUILDING sends that owner's idle, armed non-workers within 600 of it at the attacker, leashed as a fight they picked themselves. This is what an RPG's Player 12 "creeps" are — WarChasers' Gnoll Huts spawn Player 12 Murlocs, and a hero shooting the hut from outside their 400 used to be left alone. Not the victim's allies; not a unit on Hold or already fighting. | MiscGame; Hive 119830 | `callForHelp`, `provoke`; `tools/tests/sim-call-for-help-test.cjs` |
 | Past `GuardDistance` only a camp-mate fighting INSIDE its own 600 holds a creep's leash; out there each creep is on MiscGame's own clock. | MiscGame `GuardDistance`/`GuardReturnTime` | the leash in `tickCreep` |
 | A map can **turn creep sleep off**: `EnableCreepSleepBJ(false)` is `PLAYER_STATE_NO_CREEP_SLEEP` (25) on Neutral Hostile, then the BJ's own `WakePlayerUnits`. The state only stops a creep DOZING OFF; waking the sleepers is the BJ's job. A `UnitAddSleepPerm` sleeper is exempt. | Blizzard.j; common.j | `SimWorld.setNoCreepSleep`, tickCreep, the state-25 arm in `jassHooks.ts` |
 | A creep that can **Hide never sleeps**: at night it melds instead and keeps watch, and anything that enters its aggro range springs the ambush — out of hiding, onto the target, and a shout that wakes the whole camp. | maintainer | `hidesAtNight`, `creepMelded`, `creepAmbush`, tickCreep |
@@ -64,7 +73,7 @@ For what no file states:
 
 Two reports — "one creep fights and the rest of its camp stands there", and "the Murloc
 Nightcrawler freezes while its camp fights" — were four bugs, each reproduced headless first
-(`tools/sim-creep-behaviour-test.cjs`, `tools/sim-creep-spells-test.cjs` pin them):
+(`tools/tests/sim-creep-behaviour-test.cjs`, `tools/tests/sim-creep-spells-test.cjs` pin them):
 
 1. **Only the originator anchored the camp.** `campFightTarget` skipped every helper to stop the
    call hopping camp to camp. But when one creep pulls a camp, EVERY other creep in the fight is
@@ -289,6 +298,41 @@ against the real client). The rung rule above still let the camp go, through thr
 
 So the aggro-drop test's last step changed with it: ordered back in, the tricked Footman is a
 threat again, but the camp is on the Footman it moved onto and stays there.
+
+## Creeping with an Ancient of War (issue #480)
+
+The night elf opening: an Ancient of War beside a camp, an Archer to pull, a Wisp to make three for
+Lightning Shield. It only works because of how a camp picks, so it is a good test of the ladder.
+What the footage shows, and what we did instead:
+
+* **A planted Ancient is run past.** The Archer shoots and runs home; the camp follows her, melee
+  alongside the Ancient and the ranged creeps into its reach. "The reason why they moved up… is
+  because that AOW is not lifted. If that AOW is lifted and had an attack that I could control, it
+  basically meant that the trappers would focus the AOW" (Last Refuge 0:47). Ours stopped for it
+  twice over: a planted Ancient looks 500 and reaches 128, so being AIMED at the camp counted as
+  attacking it; and a camp whose Archer had left it took any building in reach instead.
+* **It turns on the Ancient as the uproot ENDS**, not as it starts: within half a second of the
+  2.5 s running out in Concealed Hill, Last Refuge and the Ancient of War episode, before the
+  Ancient has struck anybody. That is why the guides press Uproot "right as that attack goes off".
+  An Ancient between its two stances does not strike either (`changingRoots`): ours kept the target
+  it had been aimed at while planted and bashed the Ogre on its way past, which stopped the camp.
+* **One uprooted beforehand and standing idle** is gone for at the first arrow, and the Archer beside
+  it is left alone (Terenas Stand, Amazonia, KaPPmaWIpgs). Ours chased the Archer, since an idle
+  Ancient was only a building.
+* **It keeps them.** The Archers shoot past it for the whole fight, and hurt creeps die on it: the
+  60 % retreat is from towers, not from this.
+* One exception on film (Echo Isles' mercenary camp): two creeps followed the Archer past an
+  Ancient already fighting. That camp has a Geomancer, and a body it has SLOWED is a rung higher
+  here (issue #176). The Slow itself cannot be made out in the video, so take that as our reading.
+* **A planted Ancient that is training does not attack**: "they might start building a wisp so that
+  the tree of life can't attack anymore" (Ncnkl6u4e7U 5:01), to leave the last hit to the hero,
+  since a building's kill pays no experience (`busyAncient`; `awardKillXp` had the other half).
+
+**Gold mines are the harder camps**, because of the range and not the ladder. Read off the 130
+stock Frozen Throne maps: of the creeps within 700 of a mine 97 % are placed Normal (they stir at
+their weapon's 500 and answer a foundation laid within 600), and of all the others 94 % are Camp
+(200, and deaf to construction). So an Ancient is founded beside an ordinary camp in peace and
+walked up to within 200 of it, and neither works on a mine.
 
 ## The net: one spell, four models, three sizes
 

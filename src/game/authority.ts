@@ -3,7 +3,7 @@ import type { UnitRegistry } from "../data/units";
 import type { AbilityRegistry } from "../data/abilities";
 import { isHarvestCode } from "../data/races";
 import { itemUseSlot, ORDER_IDS, orderIdToString, orderStringToId, SPECIAL_ORDERS } from "../jass/orders";
-import { intToRawcode } from "../jass/lexer";
+import { intToRawcode, rawcodeToInt } from "../jass/lexer";
 import type { TechRegistry } from "../data/techtree";
 import type { UpgradeRegistry } from "../data/upgrades";
 import type { Command } from "./commands";
@@ -327,6 +327,12 @@ export class Authority {
         const u = this.sim.units.get(unitId);
         return !!u && this.objectOrder(u.owner, unitId, intToRawcode(orderId));
       }
+      // …and at a POINT it is a structure for a builder to raise there. Its ISSUED-order event is
+      // the build command's own (notePlayerOrder).
+      if (kind === "point" && orderId >= RAWCODE_MIN) {
+        const typeId = intToRawcode(orderId);
+        if (this.registry.get(typeId)) return this.issueBuildOrder(unitId, typeId, x, y);
+      }
     }
     // A cargo order first, BEFORE castOrder: the carrier's own Load/Unload are abilities with
     // exactly these order strings (Slo3/Sdro), so a ship told to "load" would otherwise be
@@ -340,8 +346,26 @@ export class Authority {
     // matches, and cast it (autocast toggles flip the autocast instead of casting).
     const cast = this.castOrder(unitId, s, targetId, x, y);
     if (cast !== null) {
-      if (cast) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+      if (cast) {
+        this.sim.dropStaleQueue(unitId);
+        this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+        this.sim.castAtOnce(unitId); // a dummy's cast is over before the call returns
+      }
       return cast;
+    }
+    // CANCEL is its id alone (851976; `OrderId("cancel")` is 0), and it undoes what the building is
+    // at — 75 % of an upgrade or a structure under construction, all of training or research, and
+    // "in a training queue it removes the last entry first" (Hive "Game & Editor — Facts
+    // Megathread" fact 71, in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1).
+    // The player's two buttons, refunds and all.
+    if (orderId === SPECIAL_ORDERS.cancel) {
+      const b = this.sim.units.get(unitId);
+      if (kind !== "immediate" || !b?.building) return false;
+      const done = b.building.constructionLeft > 0
+        ? this.dispatch(b.owner, { c: "cancelbuild", buildingId: unitId })
+        : this.dispatch(b.owner, { c: "canceltrain", buildingId: unitId, index: -1 });
+      if (done) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+      return done;
     }
     let ok = false;
     if (kind === "point") {
@@ -385,8 +409,14 @@ export class Authority {
     } else {
       if (s === "stop") (this.sim.stop(unitId), (ok = true));
       else if (s === "holdposition") ok = this.sim.issueHold(unitId);
+      else if (s === "autoharvestgold") ok = this.sim.issueAutoHarvest(unitId, "gold");
+      else if (s === "autoharvestlumber") ok = this.sim.issueAutoHarvest(unitId, "lumber");
     }
-    if (ok) this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+    if (ok) {
+      // "A normal order clears the queue" (fact 68, see queueUnitOrder), a script's as a player's.
+      this.sim.dropStaleQueue(unitId);
+      this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
+    }
     return ok;
   }
 
@@ -485,35 +515,12 @@ export class Authority {
   }
 
   /**
-   * `BlzQueue…OrderById` (1.32) — a script's order that goes BEHIND what the unit is doing: the
-   * shift-queue. A unit with nothing to do simply takes it. Otherwise the engine's own orders
-   * are queued (move, attack-move, patrol, hold, attack, follow); an ABILITY's order has no
-   * queued form here and is REFUSED rather than issued in place of the order it was meant to
-   * follow — the caller asked for "after", and "instead" is a different thing.
+   * `BlzQueue…OrderById` (1.32) — a script's queued order, which starts AT ONCE and sends what the
+   * unit was doing behind it (SimWorld.interposeOrder has the measurement). So it is the plain
+   * order, given over a queue that is kept: an ability's order is as good as a move.
    */
   queueUnitOrder(unitId: number, orderId: number, order: string, kind: "immediate" | "point" | "target", x: number, y: number, targetId: number): boolean {
-    const u = this.sim.units.get(unitId);
-    if (!u) return false;
-    if (u.order === "idle" && !u.orderQueue.length) return this.issueUnitOrder(unitId, orderId, order, kind, x, y, targetId);
-    const s = order || orderIdToString(orderId);
-    if (kind === "point") {
-      if (s === "move" || s === "smart") return this.sim.queueOrder(unitId, { kind: "move", x, y });
-      if (s === "attack") return this.sim.queueOrder(unitId, { kind: "attackmove", x, y });
-      if (s === "patrol") return this.sim.queueOrder(unitId, { kind: "patrol", x, y });
-      return false;
-    }
-    if (kind === "target") {
-      const t = this.sim.units.get(targetId);
-      if (!t) return false;
-      if (s === "attack") return this.sim.queueOrder(unitId, { kind: "attack", targetId, force: true });
-      if (s === "smart") {
-        return this.sim.queueOrder(unitId, this.sim.hostile(u, t) ? { kind: "attack", targetId } : { kind: "follow", targetId });
-      }
-      if (s === "move") return this.sim.queueOrder(unitId, { kind: "follow", targetId });
-      return false;
-    }
-    if (s === "holdposition") return this.sim.queueOrder(unitId, { kind: "hold" });
-    return false;
+    return this.sim.interposeOrder(unitId, () => this.issueUnitOrder(unitId, orderId, order, kind, x, y, targetId));
   }
 
   /** `BlzGetUnitOrderCount` — the order under way, if any, plus what is queued behind it. */
@@ -658,8 +665,8 @@ export class Authority {
       // queue. docs/illusions.md: "it costs no food, and it is meant to die".
       if (u.isIllusion) continue;
       const def = this.registry.get(u.typeId);
-      // …nor does a unit an ABILITY handed over — Charm, Possession, a Rune of Rebirth's
-      // monster (SimUnit.foodFree). It still MAKES food if it is a building that does.
+      // …nor does a unit an ABILITY stood up — a Rune of Rebirth's monster (SimUnit.foodFree;
+      // one taken by Charm or Possession does). It still MAKES food if it is a building that does.
       // …nor a Wisp already merged into the Ancient it is growing (SimWorld.mergedIntoAncient):
       // it is paid for from the moment the build starts, and only a cancel gives it back.
       if (!u.foodFree && !this.sim.mergedIntoAncient(u)) used += def?.foodUsed ?? 0;
@@ -849,6 +856,10 @@ export class Authority {
       case "patrol":
         this.sim.noteOrder(id, ORDER_IDS.patrol, "point", o.x, o.y, 0);
         break;
+      // A build order's id IS the structure's rawcode, aimed at the site.
+      case "buildnew":
+        this.sim.noteOrder(id, rawcodeToInt(o.defId), "point", o.x, o.y, 0);
+        break;
       case "attack":
         this.sim.noteOrder(id, ORDER_IDS.attack, "target", 0, 0, o.targetId);
         break;
@@ -932,7 +943,11 @@ export class Authority {
     if (!order || ORDER_IDS[order] !== undefined) return null; // a generic order
     const u = this.sim.units.get(unitId);
     if (!u) return null;
-    for (const ab of u.abilities) {
+    // LAST ADDED FIRST: "with two abilities of the same order on a unit, the one added last is
+    // cast" (Hive "Game & Editor — Facts Megathread" fact 49, in the 108-fact numbering of
+    // 2026-12-19, measured on Reforged 3.0.1).
+    for (let i = u.abilities.length - 1; i >= 0; i--) {
+      const ab = u.abilities[i];
       // GATHER is on a worker's ability list now (isHarvestCode — that is where its command
       // card button comes from), but it is not a CAST: its target is a resource node, which is
       // not a unit and is not something `issueCast` could ever be handed. Left in, a script's
@@ -952,7 +967,9 @@ export class Authority {
         return form === want ? true : this.sim.issueCast(unitId, ab.id, targetId, x, y);
       }
       // By the row's ID, not its code: two Channels on one hero answer to two different orders.
-      if (def.order === order) return this.sim.issueCast(unitId, ab.id, targetId, x, y);
+      if (def.order === order) {
+        return this.sim.holdCastWhileStunned(unitId, ab.id, targetId, x, y) || this.sim.issueCast(unitId, ab.id, targetId, x, y);
+      }
       // "…on"/"…off" are the autocast toggles (Heal's "autocastoff"/"autocaston").
       if (def.orderOn === order || def.orderOff === order) {
         const want = def.orderOn === order;
@@ -982,6 +999,11 @@ export class Authority {
     if (!u) return 0;
     // A stunned or paused unit reports 851973, whatever it was doing (SPECIAL_ORDERS.stunned).
     if (u.stunned || u.paused) return SPECIAL_ORDERS.stunned;
+    // A builder is under its build order from the click until the structure is done, not idle while
+    // it hammers. Read off a script, not measured: The Phoenix Flames raises everything with dummy
+    // Peasants and removes, every second, each one whose current order has no name.
+    const raising = u.buildPending?.defId ?? (u.constructing ? this.sim.units.get(u.constructing)?.typeId : undefined);
+    if (raising) return rawcodeToInt(raising);
     switch (u.order) {
       case "move":
       case "follow":
@@ -1234,6 +1256,15 @@ export class Authority {
         // in full (SimWorld.clearQueue / refundPendingBuild / dropBlockedBuilds).
         const stash = this.sim.stashOf(payer);
         if (stash.gold < def.goldCost || stash.lumber < def.lumberCost) return false;
+        // A BUILDING with a `Builds` list of its own takes the order and can never walk to the
+        // site, so nothing is bought: the order is the whole of it, and the map's script raises
+        // the structure from there (The Phoenix Flames' Supply Base, whose trigger hands the same
+        // order to a dummy Peasant — which pays). Charged here too, the dummy could not afford it.
+        if (worker.building) {
+          if (worker.building.constructionLeft > 0) return false;
+          this.notePlayerOrder(cmd.unitId, { kind: "buildnew", defId: cmd.defId, x: cmd.x, y: cmd.y, gold: 0, lumber: 0, paid: false });
+          return true;
+        }
         stash.gold -= def.goldCost;
         stash.lumber -= def.lumberCost;
         // The cost rides on the order so the sim can refund it if the build is abandoned — but

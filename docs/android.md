@@ -57,6 +57,7 @@ game sees an ordinary mouse:
 | tap, tap | double left click — every unit of that type on screen; on a gold mine, the one click that selects it |
 | one finger, drag | middle button held — drag-pan (on a menu: scrolls the list under the finger) |
 | two fingers, move | drag and zoom the map at once, each finger holding its own point of the ground (on a menu: the wheel) |
+| one finger, drag on the minimap | the view follows the finger — only the view, no button goes down (a TAP there is the left click above: it moves the view, or aims an armed order there) |
 
 **The two-finger map gesture** (`touchGrab`/`touchDrag` in render/mapViewer.ts, the arithmetic in
 render/touchCamera.ts) is the one gesture NOT said as a mouse: the wheel zooms by rungs and the
@@ -77,6 +78,12 @@ events) is stopped at the window before anything sees it — `touchControls` is 
 `ui/fullscreen` in `main.ts` so its capture listeners run before the gamepad's, which would read a
 trusted pointerdown as the real mouse taking the pointer back. Edge-scroll is off in touch mode (the
 cursor stays where the last finger was).
+
+**The cursor is always drawn** (the developer's rule: the click buttons and the gold-mine tap below
+aim by it). It stands in the middle of the screen before the first touch, and `keepCursor` re-reads
+it five times a second between touches, so it comes back by itself after a loading screen or a
+cinematic, and turns into the reticle the moment a button arms an order. A cinematic still hides it,
+as in the original.
 
 Touch mode is on in the Android app on a device with a touch screen (`maxTouchPoints`), in a
 browser whose only pointer is coarse, and with `?touch`
@@ -322,7 +329,7 @@ a Snapdragon 835 in a 4-player melee start (~160 units): ~30 fps before, 55–59
   **instanced** (`ow3Instancing`, ModelInstance.ow3BatchKey), the terrain's visible rows are one
   draw per pass (TerrainCull), cliff models with no piece in view are skipped.
 - **The GL state cache** (render/glStateCache.ts) drops calls that set what is set — over half of
-  all calls; the GPU command thread halved. Attribute arrays and pointers are kept per vertex array
+  all calls; the GPU command thread halved. It is on in every build now, not only here. Attribute arrays and pointers are kept per vertex array
   object (the viewer switched every array off and on at each program change).
 - **Half-rate work**: the HUD's card / bag+heroes on alternate frames, the minimap's fog read every
   third redraw, the fog of war re-read at 5 Hz with its passes spread over frames, the medallion at

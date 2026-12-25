@@ -16,7 +16,7 @@
 //
 // **Every one of the 236 unit-usable codes is accounted for**, and that is enforced rather
 // than hoped for: `UNIT_FIELD_NOTES` below names, with a reason, each code this file does not
-// write, and tools/unit-fields-test.cjs walks UnitMetaData.slk and fails if a code is in
+// write, and tools/tests/unit-fields-test.cjs walks UnitMetaData.slk and fails if a code is in
 // neither table. A silently-dropped field is exactly the bug this closes — Azure Tower
 // Defense's Azure Wisp is an ORIGINAL-table override of the Acolyte (`uaco`) that renames it,
 // gives it the Wisp model and sets `usnd` = "Wisp", and it kept the Acolyte's voice because
@@ -28,7 +28,7 @@ import War3MapW3d from "mdx-m3-viewer/dist/cjs/parsers/w3x/w3d/file";
 import { MappedData } from "mdx-m3-viewer/dist/cjs/utils/mappeddata";
 import { PrimaryAttribute, toArmorType, toAttackType, toMoveType, toPrimaryAttribute, toRegenType, toWeaponType } from "./enums";
 import { gameNum } from "./gameplayConstants";
-import { casterNames, casterTips, heroUnitId, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
+import { casterNames, casterTips, heroUnitId, placeList, snapArmor, syncPrimaryWeapon, undeclaredSlot, type UnitDef, type UnitRegistry, type WeaponSlotDef } from "./units";
 import { emptyAbilityLevel, mdlPath, reReadAbilityBuffArt, shapeRow, normalizeTargetFlags, type AbilityDef, type AbilityLevel, type AbilityRegistry, type BuffSource } from "./abilities";
 import { blankItemDef, type ItemDef, type ItemRegistry } from "./items";
 import type { UpgradeDef, UpgradeRegistry } from "./upgrades";
@@ -54,8 +54,16 @@ const n = (v: Val): number => (typeof v === "number" ? v : parseFloat(v) || 0);
  * `seedModellessPlaced`) — so the cinematic played with nobody's fog lifted.
  */
 function normModel(v: string): string {
-  const p = v.trim().replace(/\//g, "\\").replace(/\.(mdl|mdx)$/i, "");
+  const p = classicPath(v.trim()).replace(/\.(mdl|mdx)$/i, "");
   return p ? `${p}.mdx` : "";
+}
+
+/** A path in object data, slashes as the archives have them, and without `war3.w3mod:` in front —
+ *  the prefix by which a Reforged map asks for the CLASSIC asset in either graphics mode (Hive
+ *  "Game & Editor — Facts Megathread" fact 107, in the 108-fact numbering of 2026-12-19, measured
+ *  on Reforged 3.0.1). The classic asset is the only one there is here. */
+function classicPath(v: string): string {
+  return v.replace(/\//g, "\\").replace(/^war3\.w3mod:\\?/i, "");
 }
 
 /** Icon field → the `.blp` the MPQ ships. Same shape as `normModel`, and for the same
@@ -64,7 +72,7 @@ function normModel(v: string): string {
  *  Candy War writes `…\BTNproudmoore` and `…\BTNAvengingAssassin` bare, and a bare path
  *  resolves to nothing, so those two custom units came up with an empty command-card button. */
 function normIcon(v: string): string {
-  return v.replace(/\//g, "\\").replace(/\.(blp|tga|dds)$/i, "") + ".blp";
+  return classicPath(v).replace(/\.(blp|tga|dds)$/i, "") + ".blp";
 }
 
 /** The hero primary-attribute value that a hero's base attack damage adds in. */
@@ -334,6 +342,9 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
   // stock data nothing else). See UnitDef.requirePlace: the column IS the rule, so a custom
   // map's own blight-bound building works for free once this is read.
   upar: (d, v) => { d.requirePlace = token(s(v)); },
+  // "Pathing - Placement Prevented By" and "…Requires Water Radius": see UnitDef.preventPlace.
+  upap: (d, v) => { d.preventPlace = placeList(s(v)); },
+  upaw: (d, v) => { d.waterRadius = n(v); },
   // "Pathing - AI Placement Type" (UnitData `buffType`) — the building's PICK CATEGORY
   // (townhall/resource/factory/buffer), which is what a Staff of Preservation's "Building
   // Types Allowed" mask is a mask over. Nothing to do with buffs; see UnitDef.buffType.
@@ -444,7 +455,7 @@ export const UNIT_SETTERS: Record<string, (d: UnitDef, v: Val) => void> = {
 
 /**
  * Unit field codes this file does NOT write, and why. Kept as data rather than as prose so
- * tools/unit-fields-test.cjs can assert that `UNIT_SETTERS` ∪ these ∪ the text/vitals codes cover
+ * tools/tests/unit-fields-test.cjs can assert that `UNIT_SETTERS` ∪ these ∪ the text/vitals codes cover
  * every unit-usable row of UnitMetaData.slk — an override that goes missing again fails a
  * test instead of quietly reverting a unit to its base type.
  *
@@ -495,7 +506,6 @@ export const UNIT_FIELD_NOTES: Record<string, string> = {
 
   // Movement / pathing we do not model yet.
   umvf: "no move floor (moveFloor)", uabr: "no AI buffer radius (buffRadius)",
-  upap: "no placement-prevention list (preventPlace)", upaw: "no water-radius placement (requireWaterRadius)",
   urpo: "no unit repulsion (repulse)", urpg: "no unit repulsion (repulseGroup)",
   urpp: "no unit repulsion (repulseParam)", urpr: "no unit repulsion (repulsePrio)",
 
@@ -821,11 +831,14 @@ export function cloneAbilityDef(base: AbilityDef): AbilityDef {
  *  Faith Reborn sets `ABILITY_RLF_GOLD_COST_FACTOR` (`Ntm1`, `useSpecific = ANtm`) on every one of
  *  its Sacred Pillar's CHANNEL buttons, and routed blindly the 225 became a 225-second follow
  *  through and the lumber factor's 75 a target type, so no button could be pressed. Matched on the
- *  base code OR the row id, since the lists name both (`Iatt` lists `AIat` and its item twins). */
+ *  base code OR the row id, since the lists name both (`Iatt` lists `AIat` and its item twins),
+ *  OR, for a map's own ability, the stock row it was made from: `Impg` "Mana Points Gained" lists
+ *  the rows `AIm1,AIm2,AImr` and not their code `AIma`, so Test of Balance's Acorn (`A0OJ`, made
+ *  from `AIm2`) answered to neither name and the script's 150 a charge was thrown away. */
 function fieldBelongsTo(def: AbilityDef, metaId: string, meta: MappedData): boolean {
   const row = meta.getRow(metaId) as { string(k: string): string | undefined } | undefined;
   const list = (k: string) => (row?.string(k) ?? "").split(",").map((x) => x.trim().toLowerCase()).filter((x) => x && x !== "_");
-  const mine = (ids: string[]) => ids.includes(def.code.toLowerCase()) || ids.includes(def.id.toLowerCase());
+  const mine = (ids: string[]) => ids.includes(def.code.toLowerCase()) || ids.includes(def.id.toLowerCase()) || (!!def.baseId && ids.includes(def.baseId.toLowerCase()));
   const only = list("useSpecific");
   if (only.length && !mine(only)) return false;
   return !mine(list("notSpecific"));
@@ -981,10 +994,12 @@ function applyAbilityMods(def: AbilityDef, mods: AbilMod[], meta: MappedData, tr
       case "specialattach": def.specialAttach = list(m.value, true); break;
       case "lightningeffect": def.lightning = list(m.value, false).map((x) => x.toUpperCase()); break;
       case "animnames": def.animNames = list(m.value, true); break;
-      case "order": def.order = s(m.value).trim().toLowerCase(); break;
-      case "orderon": def.orderOn = s(m.value).trim().toLowerCase(); break;
-      case "orderoff": def.orderOff = s(m.value).trim().toLowerCase(); break;
-      case "unorder": def.unOrder = s(m.value).trim().toLowerCase(); break;
+      // `Order` / `Orderon` / `Orderoff` / `Unorder` are NOT the map's to change: "a copied ability is
+      // ordered by its base's order, the copy's Order String field is ignored: a Heal copy with
+      // "mend" takes "heal" and refuses "mend"" (Hive "Game & Editor — Facts Megathread" fact 49,
+      // in the 108-fact numbering of 2026-12-19, measured on Reforged 3.0.1). Channel's own order is
+      // a DATA field (`Ncl6`, data/abilities.ts) and is read.
+      case "order": case "orderon": case "orderoff": case "unorder": break;
       // `targs` is per level in the file and one list on the def; the World Editor writes the
       // LONG vocabulary (`enemies`), folded here to the one the engine reads.
       case "targs": def.targetFlags = normalizeTargetFlags(s(m.value)); break;
@@ -1042,6 +1057,9 @@ export function applyMapAbilityData(registry: AbilityRegistry, w3aBytes: Uint8Ar
     const base = (layer.skin || layer.over ? registry.get(obj.newId) : undefined) ?? registry.base(obj.oldId) ?? registry.get(obj.oldId);
     if (!base) continue; // base ability unknown — skip (the clone would have no `code`)
     const def = cloneAbility(base, obj.newId);
+    // …and remembers the row it was made from (AbilityDef.baseId) — a skin layer's row is already
+    // the custom one and keeps the root it carries.
+    def.baseId = base.baseId ?? (base.id === obj.newId ? undefined : base.id);
     applyAbilityMods(def, obj.modifications as AbilMod[], meta, trigStr, registry);
     shapeRow(def); // Channel's aim and button, a spellbook's contents: the row's own (data/abilities.ts)
     registry.setCustom(obj.newId, def);

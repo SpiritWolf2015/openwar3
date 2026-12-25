@@ -8,12 +8,14 @@
 // stays engine-agnostic. Everything here is best-effort: a missing library or a
 // script error must never crash the match (AGENTS.md "safe default").
 
+import { legacyBlizzardChunk, normalizeBlizzardJ, normalizeCommonJ } from "./scriptShape";
 import type { DataSource } from "../vfs/types";
 import type { MpqDataSource } from "../vfs/mpq";
 import { buildInterpreter } from "./headless";
 import type { Interpreter } from "./interpreter";
 import type { EngineHooks, LobbySlot, MapSetup } from "./runtime";
 import { COMPAT_PRELUDE } from "../compat/prelude";
+import { repairMapScript } from "../compat/scriptRepairs";
 import { decodeGameText } from "../vfs/gameText";
 import { createLuaMapScript, type LuaMapScript } from "../compat/lua/index";
 
@@ -56,7 +58,7 @@ function readUtf8(vfs: DataSource | MpqDataSource, ...paths: string[]): string |
 
 // The map's own FRAMES (the 1.31 UI API — compat/frames.ts) are drawn by ui/scriptFrames.ts,
 // and reach it through this door rather than by an import of the compatibility layer.
-export { DEFAULT_TEXT_HEIGHT, frameModel, isConsoleButton, isMinimapFrame, isMultiboardPiece, isTopBarPiece, type FrameModel, type FrameObj } from "../compat/frames";
+export { DEFAULT_TEXT_HEIGHT, frameModel, isConsoleButton, isMinimapFrame, isMultiboardPiece, isTopBarPiece, restoreFrames, savedFrames, type FrameModel, type FrameObj, type SavedFrames } from "../compat/frames";
 export { FrameFeed, FrameMirror, mayPress, type FramesMessage } from "../compat/frameWire";
 export { RESOURCE_KINDS, questItemsBox, resourceReadouts, stockLayout, stockRect, type ResourceReadout, type ResourceReadouts, type FrameBox, type StockLayout, type StockPlacement, type StockText, type StockWidget, type SystemColumn } from "../compat/stockFrames";
 
@@ -140,14 +142,22 @@ export function loadMapScript(
     seed?: number;
   } = {},
 ): MapScriptEngine | null {
-  const mapJ = readScript(map, "war3map.j", "scripts\\war3map.j");
+  const rawJ = readScript(map, "war3map.j", "scripts\\war3map.j");
+  const mapJ = rawJ === null ? null : repairMapScript(rawJ); // a bug the MAP has (compat/scriptRepairs.ts)
   // A map saved by a 1.31+ editor may ship LUA instead (docs/map-compatibility.md): same API,
   // different language. The JASS libraries are loaded either way — a Lua map's BJ calls and
   // common.j constants resolve into them (src/compat/lua/host.ts).
   const mapLua = mapJ ? null : readScript(map, "war3map.lua", "scripts\\war3map.lua");
   if (!mapJ && !mapLua) return null;
-  const common = readScript(install, "Scripts\\common.j", "scripts\\common.j");
-  const blizzard = readScript(install, "Scripts\\blizzard.j", "Scripts\\Blizzard.j", "scripts\\blizzard.j");
+  // …in 1.30.4's SHAPE, whichever build the install is (jass/scriptShape.ts): its events at the
+  // numbers the engine raises (on a 1.29 install every SELL_ITEM and SPELL_* trigger was listening
+  // on another number), the player table's literals as the natives they became, and whatever an
+  // older build lacks declared — with the Blizzard.j functions it lacks loaded straight after it.
+  const commonRaw = readScript(install, "Scripts\\common.j", "scripts\\common.j");
+  const common = commonRaw === null ? null : normalizeCommonJ(commonRaw);
+  const blizzardRaw = readScript(install, "Scripts\\blizzard.j", "Scripts\\Blizzard.j", "scripts\\blizzard.j");
+  const blizzard = blizzardRaw === null ? null : normalizeBlizzardJ(blizzardRaw);
+  const legacyBj = blizzardRaw === null ? null : legacyBlizzardChunk(blizzardRaw) || null;
   // common.j/blizzard.j should always be present in a real install; if not, run the
   // map script alone (natives still resolve to safe defaults, so config() partially
   // works — better than nothing).
@@ -155,7 +165,7 @@ export function loadMapScript(
   // The compatibility prelude goes BETWEEN them (src/compat/prelude.ts): it declares only what
   // a 1.31+ map refers to and this install's common.j has never heard of, so a 2003 map never
   // touches a line of it, and blizzard.j — which is the install's — still loads last of the two.
-  const sources = [common, COMPAT_PRELUDE, blizzard, mapJ].filter((s): s is string => s !== null);
+  const sources = [common, COMPAT_PRELUDE, blizzard, legacyBj, mapJ].filter((s): s is string => s !== null);
   const interp = buildInterpreter(sources, {
     gameType: opts.melee ? 1 : 4, hooks: opts.hooks,
     worldWritingHooks: opts.worldWritingHooks, localViewHooks: opts.localViewHooks, wts,

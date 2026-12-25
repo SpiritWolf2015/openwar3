@@ -1,6 +1,6 @@
 import { ArmorType, type AttackType } from "../data/enums";
 import type { AbilityWrite } from "../data/abilities";
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -329,6 +329,7 @@ export interface UnitSnapshot {
    *  Alchemist's 15. Rides with `altModel` (which is already "am I wearing the other half of
    *  my model"), because the two are the same fact and only a unit in an alternate form can
    *  have a clock on one. 0 for a toggle you switch off yourself — Burrow, a rooted Ancient.
+   *  0 to an enemy, whose panel shows no bar.
    *  The selection panel's expiry bar is the only reader; see RtsController.timedFormOf. */
   altFormLeft: number;
   /** The critter a Hex or Polymorph has this unit DRAWN as, "" for its own body (SimUnit.hexForm).
@@ -387,6 +388,8 @@ export interface UnitSnapshot {
   hidden: boolean;
   /** SimUnit.hideOnMinimap — a client draws its dots from the payload. Present only when set. */
   hideOnMinimap?: boolean;
+  /** SimUnit.diving — a Batrider diving at his target shows nobody a health bar or a shadow. Present only when set. */
+  diving?: boolean;
   invisible: boolean;
   ethereal: boolean;
 
@@ -427,6 +430,9 @@ export interface UnitSnapshot {
   // --- composites ------------------------------------------------------------
   worker: WorkerSnapshot | null;
   building: BuildingSnapshot | null;
+  /** The shelf of a shop that is NOT a building (`SimUnit.shelf`), under the same gate as a
+   *  building's `stock`; absent for everything else. */
+  shelf?: StockSnapshot[];
   abilities: SimAbility[];
   buffs: SimBuff[];
   inventory: (HeldItem | null)[];
@@ -631,6 +637,15 @@ export interface FallenHeroSnapshot {
   inventory?: Array<{ itemId: string; charges: number } | null>;
 }
 
+/** One unit's death, as a recipient is told it. */
+export interface WireDeath {
+  id: number;
+  x: number;
+  y: number;
+  /** It blew itself up (SimWorld.diedBySpell): "Death Spell", not "Death". */
+  spell?: boolean;
+}
+
 export interface WorldSnapshot {
   /** Who this was built for. Carried in the payload rather than inferred from the connection,
    *  so a mis-routed snapshot is a thing a client can NOTICE rather than silently render. */
@@ -726,7 +741,7 @@ export interface WorldSnapshot {
    *  ones included, because the ABSENCE that pairs with a death rides every payload too and
    *  a silent retire cannot be un-retired; the client's handling is idempotent, so the
    *  repeat a due broadcast may carry is ignored. */
-  deaths: Array<{ id: number; x: number; y: number }>;
+  deaths: WireDeath[];
   /** Trees this recipient has just SEEN come down (SimWorld.fellTree), by tree id — ids agree
    *  on every machine, from the .doo's order. Filled by `MatchLink` like `deaths`, but held back
    *  per recipient until their eyes are on the spot, because a forest thinning under the fog is
@@ -950,6 +965,17 @@ function abilityWritesOf(u: SimUnit): { abilityWrites?: Array<{ id: string; writ
   return out ? { abilityWrites: out } : {};
 }
 
+/** The buffs that carry one of the info panel's three bars: a hex, a timed form's Status row and
+ *  the untouchable raise of Animate Dead, whose `timeLeft` is the summon clock over again. */
+const barClock = (b: SimBuff): boolean => b.kind === "hex" || b.group === "altform" || b.group === "raised";
+
+/** A unit's buffs as an ENEMY is sent them: every one of them, but a bar's clock reads
+ *  `Infinity`, which is how a buff already says "this one has no bar". */
+function maskClocks(buffs: SimBuff[]): SimBuff[] {
+  if (!buffs?.some(barClock)) return buffs; // `?.`: a hand-built test unit may carry no list
+  return buffs.map((b) => (barClock(b) ? { ...b, timeLeft: Infinity, total: Infinity } : b));
+}
+
 export function snapshotFor(
   world: SnapshotWorld,
   viewer: SnapshotViewer,
@@ -962,6 +988,9 @@ export function snapshotFor(
   /** This recipient's creep-camp markers (`CreepCamps.markers(viewpoint)` on the host).
    *  Defaults empty — a hand-built test world has no camps to mark. */
   creepCamps: Array<{ x: number; y: number; level: number }> = [],
+  /** This recipient is a WATCHER: on nobody's team, so `seesFor` answers no for everyone, but
+   *  shown every side's summon clocks (`RtsController.readsSideOf`). */
+  watcher = false,
 ): WorldSnapshot {
   const units: UnitSnapshot[] = [...ghosts];
   for (const u of world.units.values()) {
@@ -979,6 +1008,10 @@ export function snapshotFor(
     // A summon timer on an illusion IS a tell — an enemy must see an ordinary unit with no
     // expiry — so the whole summon triple is masked with it, not just the flag.
     const showSummon = u.isSummon && (!u.isIllusion || knowsIllusion);
+    // How long a summon has LEFT is its own side's to know, and a watcher's. An enemy is still
+    // told it IS a summon — a client's own targeting rules ask that (Control Magic, Dispel).
+    // A timed alternate form's clock (a Militia's 40 seconds) goes by the same rule.
+    const readsClock = watcher || viewer.seesFor(u.owner);
     // …and a MECHANICAL CRITTER is a critter to anybody not on its owner's side (issue #194):
     // the payload names Neutral Passive as its owner, so every picture a client makes of it —
     // the ring, the bar, the hover, the minimap — is a neutral critter's, and nothing in the
@@ -1015,7 +1048,7 @@ export function snapshotFor(
       swingSlam: u.swingSlam,
       swingSpell: u.swingSpell,
       altModel: u.altModel,
-      altFormLeft: u.altFormLeft,
+      altFormLeft: readsClock ? u.altFormLeft : 0,
       hexForm: u.hexForm,
       uprooted: u.uprooted,
       morphT: u.morphT,
@@ -1036,6 +1069,7 @@ export function snapshotFor(
       vanished: u.vanished,
       hidden: u.hidden,
       ...(u.hideOnMinimap ? { hideOnMinimap: true } : {}),
+      ...(u.diving ? { diving: true } : {}),
       invisible: u.invisible,
       ethereal: u.ethereal,
 
@@ -1087,15 +1121,13 @@ export function snapshotFor(
             rallyTargetId: u.building.rallyTargetId,
             // The shelf crosses only for shops this recipient may shop at (see the field):
             // `seesFor` is the ally gate — the same one Aall "Shop Sharing" draws in game.
-            stock:
-              u.building.stock && (u.neutralPassive || viewer.seesFor(u.owner))
-                ? [...u.building.stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited }))
-                : null,
+            stock: u.building.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? stockSnapshot(u.building.stock) : null,
             mineId: u.mineId,
           }
         : null,
-      abilities: u.abilities,
-      buffs: u.buffs,
+      ...(u.shelf?.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? { shelf: stockSnapshot(u.shelf.stock) } : null),
+      abilities: knowsIllusion && u.cardRanks ? u.abilities.map((a) => ({ ...a, level: u.cardRanks![a.id] ?? a.level })) : u.abilities, // its card's ranks (SimUnit.cardRanks)
+      buffs: readsClock ? u.buffs : maskClocks(u.buffs),
       inventory: u.inventory,
       ...heldAbilitiesOf(world, u),
       ...abilityWritesOf(u),
@@ -1103,8 +1135,8 @@ export function snapshotFor(
       garrisonCap: u.garrisonCap,
 
       isSummon: showSummon,
-      summonLeft: showSummon ? u.summonLeft : 0,
-      summonMax: showSummon ? u.summonMax : 0,
+      summonLeft: showSummon && readsClock ? u.summonLeft : 0,
+      summonMax: showSummon && readsClock ? u.summonMax : 0,
       raisedBy: showSummon ? u.raisedBy : "",
       timedLifeBuff: "", // never sent — see RenderUnit.timedLifeBuff
       isIllusion: knowsIllusion,
@@ -1197,4 +1229,9 @@ export function snapshotFor(
     fallen.push({ id: f.id, typeId: f.typeId, properName: f.properName, level: f.level, revivingAt: f.revivingAt, bodyLeft: f.bodyLeft });
   }
   return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, items, projectiles, corpses, fx: { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] }, deaths: [], commands };
+}
+
+/** A shelf as it crosses the wire (see StockSnapshot). */
+function stockSnapshot(stock: Map<string, ShopStock>): StockSnapshot[] {
+  return [...stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited }));
 }

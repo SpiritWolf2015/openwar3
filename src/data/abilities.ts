@@ -173,8 +173,9 @@ export interface BuffFx {
    * everything else, which is worn on the holder like ordinary buff art.
    */
   carry?: string[];
-  /** `Effectsoundlooped` — the AbilitySounds LABEL of the bed that plays for as long as a
-   *  carrier stands (`[Bcyc] Effectsoundlooped = CycloneLoop`). A label, not a path. */
+  /** `Effectsoundlooped` — the AbilitySounds LABEL of the bed that plays for as long as the model
+   *  stands: a carrier's (`[Bcyc] Effectsoundlooped = CycloneLoop`), or a building's Liquid Fire
+   *  (`[Bliq]`, LiquidFireLoop). A label, not a path. */
   loop?: string;
   /** PLANTED rather than worn: the model rides its attachment point but keeps the facing it
    *  landed with instead of turning with its holder. Set by the renderer for the art of a buff
@@ -225,6 +226,11 @@ export interface BuffDef {
    *  nearly all). Mana Flare's is the one that matters: `[Bmfl] LightningEffect = MFPB` is the
    *  bolt from the Faerie Dragon to the enemy whose cast it punishes. */
   lightning: string;
+  /** `Missileart` / `Missilespeed` / `Missilearc` — what a buff THROWS: `[BNlm]`'s is a Lava
+   *  Spawn's other half on its way out (SimWorld.tickSplit). "" / 0 for nearly all. */
+  missileArt: string;
+  missileSpeed: number;
+  missileArc: number;
 }
 
 /** The two rows one buff is read from: its `[B….]` section in the AbilityFunc files (art,
@@ -249,6 +255,9 @@ export function buffDefOf(id: string, { f, s, bareTip }: BuffSource): BuffDef {
     loop: f ? str(f, "Effectsoundlooped") : "",
     suffix: s ? str(s, "EditorSuffix") : "",
     lightning: f ? str(f, "LightningEffect").split(",")[0].trim().toUpperCase() : "",
+    missileArt: f ? mdlPath(str(f, "Missileart").split(",")[0]) : "",
+    missileSpeed: f ? Number(str(f, "Missilespeed")) || 0 : 0,
+    missileArc: f ? parseFloat(str(f, "Missilearc").split(",")[0]) || 0 : 0,
   };
 }
 
@@ -308,6 +317,11 @@ export interface AbilityDef {
   scriptWrites?: AbilityWrite[];
   id: string; // alias (row id, e.g. "AHhb" or a custom "A000")
   code: string; // base ability code — the dispatch key
+  /** The stock ROW a map's own ability was made from (its w3a `oldId`): Test of Balance's `A0OJ`
+   *  was made from `AIm2`, whose code is `AIma`. Not the code: `AbilityMetaData.slk` names the
+   *  abilities a field belongs to by row, and `Impg` lists `AIm1,AIm2,AImr` and no `AIma`
+   *  (objectData.ts `fieldBelongsTo`). Absent on a stock row. */
+  baseId?: string;
   isHero: boolean; // learnable hero ability (hero=1)
   isItem: boolean;
   levels: number; // max learnable ranks
@@ -936,6 +950,17 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // effect (SimWorld.resolveCast → applyItemAbility).
   AIdd: { target: "passive" }, // Defend (item) — on a unit, pierceTaken/magicTaken (Elune's Grace, Spell Shield)
   AIde: { target: "passive" }, // Item Armor Bonus
+  // …and the rest of the item stat rows, so a unit whose TYPE lists one is born with it and gets
+  // the bonus (SimWorld.itemBonuses, UNIT_STAT_CODES). Item-flagged, so none draws a button.
+  AIab: { target: "passive" }, // Item Attribute Bonus (heroes only have attributes to raise)
+  AIat: { target: "passive" }, // Item Attack Bonus — a Felguard's, a tower's
+  AIas: { target: "passive" }, // Item Attack Speed Bonus
+  AIms: { target: "passive" }, // Item Move Speed Bonus
+  AIml: { target: "passive" }, // Item Life Bonus
+  AImm: { target: "passive" }, // Item Mana Bonus
+  Arel: { target: "passive" }, // Item Life Regeneration
+  AIrm: { target: "passive" }, // Item Mana Regeneration
+  AIsr: { target: "passive" }, // Item Spell Damage Reduction
   AIsb: { target: "passive" }, // Item Spell Bonus
   Amgl: { target: "passive" }, // Moon Glaive — the badge; the bounce is the weapon slot's (SimWorld.bounceOn)
   ANic: { target: "passive" }, // Incinerate
