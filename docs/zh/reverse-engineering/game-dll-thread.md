@@ -14,7 +14,7 @@
 从中能得到两样我们可以照着建的东西：
 
 1. **引擎真正的类/文件名**（来自 `.cpp`/`.h` 字符串）。这些是我们正在重造的子系统的
-   真相名 —— 给自己的模块命名时对上它们，映射关系就一直清楚：
+   地面真相名 —— 给自己的模块命名时对上它们，映射关系就一直清楚：
    - 玩法对象：`CWidget.cpp`、`CUnit`、`CItem.cpp`、`CDestructable.cpp`、`CAbilityAttack.cpp`、
      `CAbilityMove.cpp`、`NetUnit.cpp`、`CCaptainAI.cpp`。
    - 引擎/UI + 配置：`Engine.cpp`、`CGameUI.cpp`、`CMiscCustom.cpp`、`CPreferencesWar3.cpp`。
@@ -26,7 +26,7 @@
      那些 `CBattleNet*` 面板、`CViewReplayScreen`、`CLoadSavedGameScreen`。
    - World Editor 对象数据：`war3\source\worldedit\` —— `WECustomObjectData`、`CCustomObjectData`。
 
-2. **确认引擎所读的数据文件名与资源名** —— 拿它们核对我们的数据层：
+2. **确认引擎所读的数据文件名与资源名** —— 拿它们与我们的数据层交叉核对：
    `Units\MiscData.txt`、`Units\MiscGame.txt`、各族的 `*UnitFunc/Strings`、`*AbilityFunc/Strings`、
    `*UpgradeFunc/Strings` 表、`Units\ItemFunc.txt`/`ItemStrings.txt`、`Units\CommandFunc.txt`/`CommandStrings.txt`、
    `CustomKeys.txt`，以及 `common.j`/`common.ai`、`%o.w3u/.w3t/.w3a/.w3h/.w3q/.w3b/.w3d` 对象数据扩展名，

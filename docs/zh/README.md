@@ -21,7 +21,7 @@
 - [`patches.md`](patches.md) —— 1.30.4 之后暴雪补丁的台账，以及我们铺在安装表上自己的补丁文件。
 - [`map-compatibility.md`](map-compatibility.md) —— 面向由比 1.30.4 更新的 World Editor 保存的地图的兼容层。
 - [`icons.md`](icons.md) —— 一个命令按钮图标从哪来，以及派生图标和兜底图标。
-- [`reverse-engineering/`](reverse-engineering/) —— 本地存档的引擎内部资料：[`game-dll-thread.md`](reverse-engineering/game-dll-thread.md)（`Game.dll` 字符串转储）和 [`tinkerworx-repos.md`](reverse-engineering/tinkerworx-repos.md)（逆向出的引擎结构）。
+- [`reverse-engineering/`](reverse-engineering/) —— 本地存档的引擎内部资料：[`game-dll-thread.md`](reverse-engineering/game-dll-thread.md)（`Game.dll` 字符串转储）和 [`tinkerworx-repos.md`](reverse-engineering/tinkerworx-repos.md)（逆向出的引擎类布局）。
 
 ## 渲染、镜头与 UI
 
