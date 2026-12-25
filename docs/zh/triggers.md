@@ -26,7 +26,7 @@
 | 7.2c | **自定义对象数据**（`war3map.w3u`）→ 自定义**单位**类型 | ✅ done (live) | §7.7 headless（EC12 → Shandris 模型、wts 名字）；WarChasers 的 Archer 基座刷出它的自定义英雄（截图） |
 | 7.2d | **自定义技能数据**（`war3map.w3a`，按等级索引） | ✅ done (live) | §7.8 headless（A000 继承 base `code`，area 425，DataA 经 meta）；浏览器内实时解析 |
 | 7.2e | **自定义物品数据**（`war3map.w3t`） | ✅ done (live) | §7.9 headless（I000 "Kael's Will" → Artifact，技能 AIda，usable）；浏览器内实时解析 |
-| — | 自定义可破坏物/升级/buff 数据（`.w3b`/`.w3q`/`.w3h`） | ✅ done (headless) | `.w3h`：`tools/sim-custom-buff-test.cjs`（Extreme Candy War 的 27 个 buff —— `B000` "Hellfire" 戴自己的图标和模型，被编辑的 `Bena` 给 stock Ensnare 换装） |
+| — | 自定义可破坏物/升级/buff 数据（`.w3b`/`.w3q`/`.w3h`） | ✅ done (headless) | `.w3h`：`tools/tests/sim-custom-buff-test.cjs`（Extreme Candy War 的 27 个 buff —— `B000` "Hellfire" 戴自己的图标和模型，被编辑的 `Bena` 给 stock Ensnare 换装） |
 | 7.4c | **死亡 + 战斗事件**（`DEATH`/`DAMAGED`/`ATTACKED`）从 `rts.tick` 实时 | ✅ done (live) | §7.10/§7.11 headless（按 owner/单位匹配，`GetDyingUnit`/`GetEventDamage`/`GetAttacker`）；Candy：实时战斗上 90 次 attack-trigger 触发 + 30 个伤害事件 |
 | 7.7 | **trigger 效果落地**（`SetPlayerState` 资源、`SetUnitState` HP/魔法） | ✅ done (live) | §7.12 headless（BJ 资源族 → 金 650、木 300）；Candy 发放 300 金 + HUD 里收入 tick（截图） |
 | 7.13 | **单位变形效果**（`SetUnitPosition`/`X`/`Y`/`Loc`、`SetUnitFacing[Timed]`、`SetUnitOwner` + **换主事件**、`PauseUnit`/`IsUnitPaused`、`SetUnitScale`/`VertexColor`/`FlyHeight`/`MoveSpeed`/`TurnSpeed`/`TimeScale`、`SetUnitColor`、实时 `Get*`） | ✅ done (live) | §7.13 headless（每个效果记在 mock sim 里；`EVENT_PLAYER_UNIT_CHANGE_OWNER` 带 `GetChangingUnitPrevOwner` 抛出；`Get*` 读实时值）；Echo Isles：一个单位可见地被缩放/染色/换主（截图） |
@@ -170,7 +170,7 @@ main()                                                                          
 
 ## 验证（任何 trigger 改动后都做）
 
-- **`pnpm jass:test`** —— 编译纯解释器（`tools/tsconfig.jass.json` → `.jass-build/` 里的 CJS）并跑 `tools/jass-corpus-test.cjs`：
+- **`pnpm jass:test`** —— 编译纯解释器（`tools/tsconfig.jass.json` → `.jass-build/` 里的 CJS）并跑 `tools/tests/jass-corpus-test.cjs`：
   - **7.0** 每个 `war3map.j`（+ common.j/blizzard.j）零错误解析 —— 永久回归门。
   - **7.1** `config()` 起始位置 == `war3map.w3i`，在 PlunderIsle (2) 和 WarChasers (5) 上。
   - **7.2** `CreateAllUnits()` 计数 == `war3mapUnits.doo`（PlunderIsle 82==82；WarChasers ~321 vs 334，差值 = 地图从 trigger 刷出的单位 / 非单位 `.doo` 条目 —— 在 7.4 之前是预期）。
@@ -204,7 +204,7 @@ GUI 的 **"Text Message"** 与 **"Floating Text"** 动作，加上它们据以�
 
 - **`src/jass/natives/text.ts`** —— 两个 "text" 族：
   - **文字动作：** 屏幕消息（`DisplayTextToPlayer`/`DisplayTimedTextToPlayer`/`ClearTextMessages`）经 `displayText`/`clearText` 引擎 hook；**飘字**（`CreateTextTag` + 全部 setter）作为活的 `TextTagObj` 存在 `runtime.textTags` 里供渲染器轮询（不是每个 setter 就 push-emit —— BJ helper 在位置*之前*设文字，急切 emit 会快照到配置中途的 tag）。
-  - **文字逻辑：** 名字（`GetPlayerName`/`SetPlayerName`，`GetUnitName`/`GetObjectName`/`GetHeroProperName` 经 `unitName`/`objectName` 数据 hook）、真实 32 位 `StringHash`（FNV-1a）、以及恒等的 `GetLocalizedString`/`Hotkey`。
+  - **文字逻辑：** 名字（`GetPlayerName`/`SetPlayerName`，`GetUnitName`/`GetObjectName` 经 `unitName`/`objectName` 数据 hook；`GetHeroProperName` 是英雄从它的 Proper Names 里**抽到**的名字、`heroProperName`，地图可以拿它当一个随机名字池）、真实 32 位 `StringHash`（FNV-1a）、以及恒等的 `GetLocalizedString`/`Hotkey`。
 - **`src/jass/natives/forces.ts`** —— **force**（玩家组）是先决条件：GUI 的 "Game - Display text" 动作编译成 `DisplayTextToForce(GetPlayersAll(), msg)`，而 blizzard.j 把每个以 force 为目标的文字 helper 门控在 `IsPlayerInForce(GetLocalPlayer(), toForce)` 上。`CreateForce`/`ForceEnumPlayers`/`ForForce`/… 一存在，blizzard.j 自己的 `InitBlizzardGlobals` 就免费填好 `bj_FORCE_ALL_PLAYERS`/`bj_FORCE_PLAYER[]`。一个 `ForceEnum*` 走**已入座**的玩家（computer、中立/可救援的、以及离开者）而绝不是空椅子（`enumSlots`）。
 - **`src/jass/wts.ts`** —— `parseWts`：World Editor 不内联编写好的字符串，它发 `TRIGSTR_nnn` 占位并把文字放在 `war3map.wts` 里。`Runtime.resolveTrigStr` 在解释器的字符串字面量咽喉点替换它们，于是 `"TRIGSTR_019"` 渲染成 *"The gates have been opened…"*。
 - **`src/render/mapViewer.ts`** —— `runMapScript()` 带 **display-only hook** 跑 `config()` **+ `main()`**（没有 `createUnit`，所以单位放置仍来自 `.doo` 收养 —— 7.2b 不变）。`main()` → `InitBlizzard` → `RunInitializationTriggers` 触发地图的 "Map Initialization" trigger，于是欢迎/任务文字出现。
@@ -296,7 +296,7 @@ GUI 的 **"Text Message"** 与 **"Floating Text"** 动作，加上它们据以�
 让 trigger **可见地移动 / 换主 / 换装一个单位** 的 native —— 7.7 效果线程的后半。每个都是一座小桥方法；sim 已有大半原语（`teleportUnit`、`changeOwner`、按单位 `facing`/`speed`）。已建：
 
 - **`src/jass/natives/world.ts`** —— 效果 native，全部经 `EngineHooks` 路由：
-  - **移动：** `SetUnitX`/`SetUnitY`/`SetUnitPosition`/`SetUnitPositionLoc` → `SimWorld.setUnitPosition`，单位 **EXACTLY** 站在那个点 —— 绝不是 32 单位格中心，那是 `teleportUnit` 为 Blink 做的 snap，也正是把 Azeroth Grand Prix 的推车（只靠每 0.05 秒的 `SetUnitPositionLoc` 驱动、其速度从走过距离读回）压到半速并搁浅在静止上的东西。Jassbot 在两族之间划了线：`SetUnitX/Y` "ignores all pathing" 且保留单位命令；`SetUnitPosition[Loc]` 尊重地形（被拒的点落到 NEAREST 合法点 —— 被开进墙的推车沿墙擦过）并发出 `stop`。帧的模型同步跑在脚本泵之后（`RtsController.syncDrawn`），否则一个 trigger 移动的单位会比跟它的镜头慢一步绘制。`tools/sim-script-move-test.cjs`。`SetUnitFacing`（瞬时）/ `SetUnitFacingTimed`（按单位转向速率转）→ `setUnitFacing`。JASS 角度是**度**；sim 是弧度（在边界换算）。
+  - **移动：** `SetUnitX`/`SetUnitY`/`SetUnitPosition`/`SetUnitPositionLoc` → `SimWorld.setUnitPosition`，单位 **EXACTLY** 站在那个点 —— 绝不是 32 单位格中心，那是 `teleportUnit` 为 Blink 做的 snap，也正是把 Azeroth Grand Prix 的推车（只靠每 0.05 秒的 `SetUnitPositionLoc` 驱动、其速度从走过距离读回）压到半速并搁浅在静止上的东西。Jassbot 在两族之间划了线：`SetUnitX/Y` "ignores all pathing" 且保留单位命令；`SetUnitPosition[Loc]` 尊重地形（被拒的点落到 NEAREST 合法点 —— 被开进墙的推车沿墙擦过）并发出 `stop`。一栋 **STRUCTURE** 从不被挪位、且带着自己的寻路盖印（`moveStamp`）：Founders of the North 把每座完工的建筑放回自己的点上来转向它，而它自己的盖印过去把它挤开。帧的模型同步跑在脚本泵之后（`RtsController.syncDrawn`），否则一个 trigger 移动的单位会比跟它的镜头慢一步绘制。`tools/tests/sim-script-move-test.cjs`。`SetUnitFacing`（瞬时）/ `SetUnitFacingTimed`（按单位转向速率转）→ `setUnitFacing`。JASS 角度是**度**；sim 是弧度（在边界换算）。
   - **所有权：** `SetUnitOwner` → `setUnitOwner`（owner **+ team**，于是效忠/视野跟着变），且当 `changeColor` 时给队伍着色的模型部件重新上色。它还经新的 `NativeCtx.fireEvent` 同步抛 **`EVENT_PLAYER_UNIT_CHANGE_OWNER`**（id 270），带 `GetChangingUnit`/`GetChangingUnitPrevOwner`/`GetTriggerPlayer`（按失去方玩家匹配 —— 常见的 "any unit" 注册覆盖每个槽）。`SetUnitColor`（以前是静默空操作 —— hook 缺失）现在也重新上色。
   - **状态：** `PauseUnit`/`IsUnitPaused` → 新的 `SimUnit.paused` flag，门控在 `tick`（无命令）、`tickMovement`（停住）和转向那一遍（冻住朝向）—— 与 `stunned` 门完全一样。
   - **外观（仅渲染，在 `RtsController` 上）：** `SetUnitScale`（Entry `baseScale`）、`SetUnitVertexColor`（0–255 → 0–1 模型 tint，重涂在雾变暗那一遍之上）、`SetUnitFlyHeight`（sim 高度 **和** 渲染 Z 抬升）、`SetUnitTimeScale`（动画速率）。
@@ -375,7 +375,7 @@ trigger 面上最后两个缺口：触碰一个单位技能与英雄进度的**�
   - **技能**（`EVENT_(PLAYER_)UNIT_SPELL_*`，272–276 / 289–293）—— 我们的施法时间线直接映到 WC3 的五个阶段：起手开始是 **CHANNEL + CAST**、cast point 是 **EFFECT**（几乎每个 GUI trigger 用的阶段）、`endCast` 是 **FINISH + ENDCAST**，被打断的施法（晕、Stop、新命令）单独抛 **ENDCAST**。响应：`GetSpellAbilityId`（技能 rawcode）、`GetSpellAbilityUnit`、`GetSpellTargetUnit`、`GetSpellTargetX/Y/Loc`。
   - **建造**（26–28 / 64–65）—— 地基放下（带 build time 的 `RtsController.addSimUnit`）、`cancelBuilding`、以及建造到 0 → `GetConstructingStructure` / `GetCancelledStructure` / `GetConstructedStructure`。（common.j 不声明 *unit* 域的 CONSTRUCT_START —— 只有玩家域那个。）
   - **训练**（32–34 / 69–71）—— 从队列方法开始/取消；**FINISH 由引擎而非 sim 抛出**，因为一个训练出的单位诞生在渲染器里（sim 不拥有模型）：单位真实存在后才调用 `SimWorld.noteTrainFinish`，于是 `GetTrainedUnit` 交给脚本一个真实单位。主体单位（`GetTriggerUnit`）是**训练建筑**。
-  - **研究**（35–37 / 72–74）—— 三个阶段都在 sim 里，因为没有东西诞生：`enqueueResearch`（START）、被取消的研究工作（`dropJob`，CANCEL）和工作在 `tickBuildings` 落地（FINISH，在等级设好之后抛，于是 `GetPlayerTechCount` 已经读到它）。主体是**研究建筑** —— `GetTriggerUnit` 和 `GetResearchingUnit` —— 而 `GetResearched` 是升级的 rawcode（issue #242；`tools/jass-research-event-test.cjs`）。
+  - **研究**（35–37 / 72–74）—— 三个阶段都在 sim 里，因为没有东西诞生：`enqueueResearch`（START）、被取消的研究工作（`dropJob`，CANCEL）和工作在 `tickBuildings` 落地（FINISH，在等级设好之后抛，于是 `GetPlayerTechCount` 已经读到它）。主体是**研究建筑** —— `GetTriggerUnit` 和 `GetResearchingUnit` —— 而 `GetResearched` 是升级的 rawcode（issue #242；`tools/tests/jass-research-event-test.cjs`）。
   - **英雄等级 / 技能**（41–42 / 78–79）→ `GetLevelingUnit`、`GetLearningUnit` / `GetLearnedSkill` / `GetLearnedSkillLevel`。
   - **`EVENT_UNIT_STATE_LIMIT`**（59，经 `TriggerRegisterUnitStateEvent`）—— sim 里没有东西抛它的唯一事件（"life changed" 没有 hook），所以解释器 **poll** 它并在**上升沿**触发："life drops below 100" 每次穿越触发一次，而不是它停在下面的每 tick。边沿在**注册时**播种（`unitStateHolds`），于是 trigger 创建时已在限值下的单位保持安静，而稍后受伤的一个 —— 哪怕同一 tick —— 会触发。它的玩家域孪生是 **`EVENT_PLAYER_STATE_LIMIT`** —— 见 7.2i。
 - **`CreateUnit` 现在是同步的**（一次真正的保真修复，不是新功能）。我们的生成异步加载模型，于是一个 trigger 的 `CreateUnit` 以前交回一个 **sim 单位还不存在**的单位 —— 下一行应用的每个效果（加技能、设等级、下命令）都被静默丢掉。`RtsController.addSimUnit` 现在立刻造 sim 单位，`attachInstance` 在模型落地时给它身体（渲染循环从 sim 同步位置，于是它就出现在它已到的地方）。一个在模型仍在流式加载时被 `RemoveUnit` 的单位让 `addUnit` 返回 -1，模型被丢掉而不是留个幽灵。
@@ -414,7 +414,7 @@ endfunction
   且一次单位域注册监视着建筑。它的另一半 —— 在 Tavern **雇**的英雄 —— 需要
   `EVENT_(PLAYER_)UNIT_SELL`（269/286）存在才行：商店雇佣骑的是兵营训练的同一个队列，所以
   `SimWorld.noteTrainFinish` 按建筑自己的 `Sellunits` 把两者分开（购买不是训练，WC3 为它抛不同的事件、
-  带不同响应）。`tools/jass-melee-test.cjs` 对着真实 `Blizzard.j` 钉住全部。`mapViewer.startMelee` 现在只把
+  带不同响应）。`tools/tests/jass-melee-test.cjs` 对着真实 `Blizzard.j` 钉住全部。`mapViewer.startMelee` 现在只把
   对局 bring-up 起来并跑脚本；硬编码名册（`STARTING_UNITS` / `MELEE_WORKER_CLUSTERS`）只作为
   `startMeleeFallback` 存活，给一张完全没有脚本的 melee-flagged 地图。
 
@@ -1014,7 +1014,7 @@ endfunction
 >
 > 它以前在 ENTERING 盒子时触发（一个上升沿、每门一份占用基线，好让一对门不能把旅客
 > ping-pong —— 第一版在 `(4)CentaurGrove` 上正是这么干的）。那会把每条路经过门的军队都传送。
-> 记号也退役了基线：旅客落在伙伴门里时记号已经花掉。由 `tools/sim-waygate-route-test.cjs` 钉住。
+> 记号也退役了基线：旅客落在伙伴门里时记号已经花掉。由 `tools/tests/sim-waygate-route-test.cjs` 钉住。
 
 ### 四者都需要的发现：一个 record-only handle 指向空
 
@@ -1343,7 +1343,7 @@ InitCustomTriggers、RunInitializationTriggers。我们直到每个预置单位�
 一次 **auto-acquired** 攻击在它的目标不再是敌对的那一刻被丢掉（在 WC3 里打到一半结盟某人，
 射击就停）。一次 ORDERED 攻击永不被丢 —— "attack THAT one" 是玩家覆盖同盟，也正是港口段落
 在脚本终于想要时把同样那些中立 Naga 派向同样那些船的方式。`pnpm sim:test` 钉住全部
-（`tools/sim-alliance-test.cjs`）。
+（`tools/tests/sim-alliance-test.cjs`）。
 
 ### 由 SCRIPT 跑的 trigger 仍是 "the triggering trigger"
 
@@ -1372,7 +1372,7 @@ trigger，于是里面的 wait 阻塞调用者）。frame 压在共享栈上，�
 一次 wait。`adoptSuspended` 现在也把可见响应拷进它收养的线程，因为编辑器在它之后紧接着读它们
 —— `TriggerSleepAction` 然后 `QueuedTriggerRemoveBJ(GetTriggeringTrigger())`，而一个从不
 移除自己的排队 trigger 会把 blizzard.j 严格串行的队列卡在它后面。`pnpm jass:test` 钉住它
-（`tools/jass-triggering-trigger-test.cjs`）。
+（`tools/tests/jass-triggering-trigger-test.cjs`）。
 
 ### 一个 destructable 是 widget，而 widget 会死
 
@@ -1409,6 +1409,28 @@ call SetPlayerAllianceStateBJ( Player(PLAYER_NEUTRAL_AGGRESSIVE), udg_AP3_Fishin
 一对 creep 落在 12/12 上，`AllianceTable.get` 对它为 true，于是 "creeps don't fight each other"
 不变。`seedFromTeams` 直接跳过槽 12–15：它们不在任何大厅 force 里，而一张有十二个 force 的
 地图否则会把 Neutral Hostile 结盟给一个真实方。
+
+**一旦脚本**写过**它，Neutral Passive 也是一行。**
+它默认与所有人和平，而 `hostile`/`allied`
+过去不问就对它答 "no"。
+Founders of the North 把整座城镇放在 Player(15) 上，
+守卫和塔都在内，并由脚本武装它：
+
+```
+call SetPlayerAllianceBJ(Player($F),ALLIANCE_PASSIVE,false,Player($C))   // 以及反过来
+```
+
+于是那些塔站着看一头熊在它们之间揍一个英雄。
+脚本写过的那一对（`AllianceTable.passiveWritten`）
+现在对一个 Neutral Passive 单位也像对别的单位那样
+从矩阵里读；没写过的保留默认值，
+因为空矩阵什么都不给，
+不然每家商店和每只 critter 都要开战。
+同一张地图的 "Gather Pearls" 是一次瞄向
+`invulnerable,neutral,structure` 的 Heal 自动施法，
+每处礁石被设成 90 % 生命好让它被需要：
+`src/sim/world.ts` 的 `friendlyAutocast`
+就是把这样一行读成给中立身体的一行。
 
 ### 一段过场拿走整个 interface
 
@@ -1540,7 +1562,7 @@ Cinematic Can Now Be Skipped` —— 并由清理再次禁用，于是地图拥�
 抛出者是 `render/mapViewer.ts`，门控在 **`ShowInterface(false)`** —— 过场模式是
 `CinematicModeBJ` 关掉的东西，而 letterbox 是它看起来的样子。在它之外 ESC 保留它平常的
 工作（HUD 的 `cancel`），而两者永不同时应一次按键，因为 HUD 的按键 handler 在控制台隐藏时
-退下。`pnpm jass:test` 钉住匹配规则（`tools/jass-cinematic-test.cjs`，它也钉住上面的音效等待）。
+退下。`pnpm jass:test` 钉住匹配规则（`tools/tests/jass-cinematic-test.cjs`，它也钉住上面的音效等待）。
 
 ### 三个 bug，而只有实时跑能找到其中两个
 
@@ -1656,7 +1678,7 @@ force 1 = 玩家 11 —— 正是 `InitCustomTeams` 所重述的。所以 `parse
 
 Theme A 的其余部分回来是**干净**的：把 `src/` 里每个硬编码 common.j index 对着
 `Scripts\common.j` 审计，发现 `mapcontrol`（7.24 修好）是唯一错的一个。
-`tools/jass-corpus-test.cjs` 里的 **7.25 enum-index 门**现在从 common.j 重新推导全部，
+`tools/tests/jass-corpus-test.cjs` 里的 **7.25 enum-index 门**现在从 common.j 重新推导全部，
 使它们不能再漂移 —— 而因为我们的常量是*按 common.j 的名字命名*的
 （`EVENT_UNIT_DEATH = 53`），它自动捡到新的。
 
@@ -1683,7 +1705,7 @@ Theme A 的其余部分回来是**干净**的：把 `src/` 里每个硬编码 co
   `EVENT_(PLAYER_)UNIT_UPGRADE_*`（29–31 / 66–68，一座建筑的 tier 升级）：在 sim 里像研究
   一样排队、取消和落地（`noteUpgrade`，FINISH 在 morph 之后好让 `GetUnitTypeId` 已读到 Keep），
   以建筑作 `GetTriggerUnit` —— common.j 不为它们声明别的响应
-  （`tools/jass-upgrade-event-test.cjs`）。真实客户端对一座 MID-upgrade 建筑报哪个类型未验证；
+  （`tools/tests/jass-upgrade-event-test.cjs`）。真实客户端对一座 MID-upgrade 建筑报哪个类型未验证；
   我们报它仍有的那个。*（`..._RESEARCH_*` —— issue #242；`_SUMMON` 和
   `_SELL`/`_SELL_ITEM` 会抛；`..._SELECTED`/`_DESELECTED` —— 7.28；
   `EVENT_PLAYER_STATE_LIMIT` —— 7.2i。）*
@@ -1732,8 +1754,10 @@ NOTHING ON PURPOSE 是暴雪的测试装置（`Automation…`）、天梯（`Req
 - **推进窗口是一个不对称三元组。** Blizzard.j 在 `SetUnitPropWindow` 前把度→弧度、
   在 `GetUnitPropWindow` 后把弧度→度，并把 `GetUnitDefaultPropWindow` 直接透传 ——
   于是默认值已经是 DEGREES（UnitData `propWin`）。一个单位只在它朝向落在其窗口内
-  （脚本的、否则它类型的）时行走，并原地转到它落进去为止；窗口 0 把它定住并停下挥击
-  （jassdoc）。见 [`turning.md`](../turning.md)。
+  （脚本的、否则它类型的）时行走，并原地转到它落进去为止；
+  窗口 0 把它定住，但它照样转身、挥击和施法
+  （Hive "Facts Megathread" fact 33；jassdoc 说它不能攻击，那是错的）。
+  见 [`turning.md`](../turning.md)。
 - **`SetUnitCreepGuard(u, true)` 是 Blizzard.j 的 `LockGuardPosition`**，它 "prevents the AI
   from changing the guard position of a unit"（`UI\TriggerStrings.txt`）：单位上一个把它
   挡在 computer 两个队长之外的 flag（`ScriptSeat.heldBy`）。HumanX03 用它锁四个英雄，
@@ -1797,8 +1821,8 @@ NOTHING ON PURPOSE 是暴雪的测试装置（`Automation…`）、天梯（`Req
   一个被把住或倒放的效果被销毁时以正常速度播它的 Death —— 我们的；没有资料说。
 - **特殊小地图图标和一个单位借出的视野是 authority 的**：两者都还不搭 LAN snapshot。
 
-由 `tools/jass-native-gaps-test.cjs`（接线，经 Blizzard.j 自己的 wrapper）和
-`tools/sim-native-gaps-test.cjs`（世界随后做什么）钉住。
+由 `tools/tests/jass-native-gaps-test.cjs`（接线，经 Blizzard.j 自己的 wrapper）和
+`tools/tests/sim-native-gaps-test.cjs`（世界随后做什么）钉住。
 
 ## 一个裸 `\r` 是行终止符，而地图保护器会写它们
 
@@ -1814,7 +1838,7 @@ JASS 是面向行的：一条语句在它的行末结束，所以终止符是一
 其整个 AI 子系统（[`candy-war-ai.md`](../candy-war-ai.md)）靠读那个脚本的 globals 落座，
 因而从未被落座过。
 
-`tools/jass-line-endings-test.cjs` 把同一份程序以三种写法解析、检查 token 计数吻合，
+`tools/tests/jass-line-endings-test.cjs` 把同一份程序以三种写法解析、检查 token 计数吻合，
 并断言 `Maps\Download` 里每张地图仍解析出至少一个函数 —— 那正是本会抓到它的断言。
 
 ## trigger 自己的时间事件随 trigger 结束
@@ -1826,7 +1850,7 @@ trigger（0.5 秒周期事件）、为每个被 Decay 的英雄造一个（18–
 却留下 timer：每一个继续跑、并在余下对局里重新装弹，而每个 sim step 走过整张列表
 （`Interpreter.advanceTime`）。`TimerObj.ownerTrig` 点名这样一个 timer 所属的 trigger；
 `Runtime.dropOwnedTimers` 随它结束它们，而一个一次性 timer 在它触发的瞬间退役，
-因为没什么能再启动它。`tools/jass-timer-expiry-test.cjs` 钉住两者。
+因为没什么能再启动它。`tools/tests/jass-timer-expiry-test.cjs` 钉住两者。
 
 ## Neutral Passive 不是谁的敌人，而一个技能的常驻效果随它离开
 
@@ -1845,3 +1869,28 @@ Neutral Hostile、Victim 和 Extra 不变。
 —— Status 行上的图标），而它以 `UnitRemoveAbility` 结束。`SimWorld.removeAbility` 丢掉
 技能却留下隐身 buff，于是一旦第一个修复让烟雾持续，它的结束就会让那个单位在对局余下
 时间里隐身。
+
+## 一个 trigger 在一次死亡或一次施法里能做什么
+
+Founders of the North 倚赖的三条规则（`tools/tests/sim-dead-unit-test.cjs`）：
+
+- **SPELL_EFFECT 在效果**之前**被听见**（`SimWorld.announceEffect`，盖在 `castNoted` 上）。
+  被 handler 杀掉、移除或**隐藏**的施法者什么都放不出；
+  被给了另一条命令的仍放得出，除非该法术是 channel。
+  隐藏那一半是从地图推断的（它的 Dismount 是一个 Summon Bear，
+  其 trigger 自己放好马、再藏起骑手），未在真实客户端上量过。
+- **对一具死单位 `RemoveUnit` 连它的身体一起拿走**（`SimWorld.removeBody`）：
+  尸体、还在倒下的模型、一个死英雄在祭坛上的位置。
+  它的死亡叫声也听不到：一整步的叫声等着地图的死亡 trigger
+  （`RtsController.playDeathCries`）。
+- **`UnitApplyTimedLife` 的条**只显示在它自己一方单位的信息面板上
+  （一位用户对原版的报告、未实测：婚礼宾客是 Neutral Passive、不显示）。
+- **对一个死单位 `GetUnitState`** 答它死时带着的蓝、最大蓝和最大生命，
+  直到它的身体离开对局（`SimWorld.deadPools`）；它的生命是 0。
+- **一次对着 null 或已移除 location 的点命令不是命令**：
+  `IssuePointOrderLoc`、`IssuePointOrderByIdLoc`
+  和两个 `Group` 孪生答 false。
+  读成 (0, 0) 时，Founders of the North 对城镇居民的重排
+  把两城之间的每个人都开向了地图正中。
+  由那个脚本推断，未实测。
+  它们的 `GetLocationX/Y` 仍答 0。

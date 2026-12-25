@@ -61,7 +61,7 @@ Data/data/data.NNN     字节：一个 30 字节的记录头，随后是 BLTE �
   高位是 `data.NNN` 编号，
   低 `segmentBits`（30）位是其中的偏移。
 
-`tools/casc-test.cjs`（`pnpm casc:test`）
+`tools/tests/casc-test.cjs`（`pnpm casc:test`）
 拿真实存储核对以上全部，
 其中包括一遍解码 root 提供的**每一个**条目
 —— 唯一能抓到陈旧桶、截断的数据文件
@@ -151,7 +151,7 @@ War3.mpq:Z.mpq:ReplaceableTextures\Cliff\Cliff0.blp|…|
 可在 `Z.mpq:<path>` 到达，
 而带前缀的路径是默认。
 `src/vfs/tileset.ts` 就是整条规则；
-`tools/casc-test.cjs` 钉住全部十八个。
+`tools/tests/casc-test.cjs` 钉住全部十八个。
 
 关于它有四件事容易搞错：
 

@@ -74,7 +74,7 @@ Elapsed Time 也停在裁定那一刻。
   （Undead 1005、Human 965、Orc 945、NE 825）
   从 `UnitBalance.slk` 精确算得出，
   不死族那份还包含 Haunted Gold Mine
-  —— `tools/sim-score-test.cjs` 钉住它，
+  —— `tools/tests/sim-score-test.cjs` 钉住它，
   而一局真实 Echo Isles 以 945 / 965 开局。
   **未复现：** 文章里未解释的逐对象加成
   （Altar 270 对它的 230、

@@ -2,7 +2,7 @@
 
 [English](../mini-dota-ai.md) | 简体中文
 
-`src/ai/plus/minidota/` —— Computer+ 作为 Mini Dota 上的
+`src/ai/plus/mini-dota/` —— Computer+ 作为 Mini Dota 上的
 **一路英雄**，即 W3Champions 托管的那张五对五地图：
 一条路、每分钟从各自基地出一波兵、
 有塔，以及一座倒下即结束游戏的主建筑。

@@ -34,7 +34,7 @@
 以及 mdx SD fragment shader 里的
 `applyBoundaryTint`
 （[`patches/mdx-m3-viewer@5.12.0.patch`](../../patches/mdx-m3-viewer@5.12.0.patch)）。
-由 `tools/sim-boundary-test.cjs`（`pnpm sim:test`）核对。
+由 `tools/tests/sim-boundary-test.cjs`（`pnpm sim:test`）核对。
 
 ## 1. 一个事实，四个文件
 
@@ -77,7 +77,7 @@ mdx-m3-viewer 的解析器称它们 `mapEdge`
 而边界比悬崖多挡住的**唯一**东西是空中单位。
 
 在三张地图上逐单元交叉制表
-（`tools/sim-boundary-test.cjs` 每跑一次都复核）
+（`tools/tests/sim-boundary-test.cjs` 每跑一次都复核）
 `0x04` 恰好置在那些地形 tile 带 w3e 边界标志的单元上，
 且不在别的任何单元上。
 所以 `PathingGrid.playable()`
@@ -234,7 +234,7 @@ enter-region 触发器永不触发，
 从触发器里拨这个开关的
 —— 单位正跟着的路线是按旧规则规划的、
 会在地面到头处停下。
-`tools/sim-unit-pathing-test.cjs` 钉住三者。
+`tools/tests/sim-unit-pathing-test.cjs` 钉住三者。
 
 ## 6. 空中移动：一条直线，直到不再是
 

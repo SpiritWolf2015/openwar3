@@ -76,4 +76,4 @@ Warcraft III 自己只有一个右键菜单：Battle.net 聊天室在名字上�
 页面点名一个文件，由外壳裁定它是否可被触碰：`mapOnDisk`
 （`electron/install.mjs`）只对安装自己 `Maps\` 下的
 `.w3m`/`.w3x` 应答，Android 存储应用同一规则。
-`tools/map-files-test.mjs` 测的多半是它们拒绝什么。
+`tools/tests/map-files-test.mjs` 测的多半是它们拒绝什么。

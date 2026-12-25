@@ -89,7 +89,7 @@ Strahnbrad 那座桥的 `-114` 正是让数字对得上的东西
 于是放在 -114 时它落在 **+81** 的岸上
 （那里地面 +73），并在水上抬到 **+160**。
 
-`tools/render-walkable-height-test.cjs`
+`tools/tests/render-walkable-height-test.cjs`
 拿真实安装断言的正是这四个数字，
 因为变换一错它们就会错：
 忘了记录的 z、或把模型转反，
@@ -215,7 +215,7 @@ prop 表是它之下的兜底。
 它并不让一切变亮：
 一个整个身体是 remembered-but-unseen 的 prop
 仍以 ×0.5 绘制。
-`tools/render-walkable-height-test.cjs`
+`tools/tests/render-walkable-height-test.cjs`
 钉住两半 —— 桥纹理自己的跨度，
 以及 `bestStateAt` 以该半径
 把一个暗格变成亮 prop、
@@ -290,3 +290,45 @@ Volcano.mdx 的锥体挂在一根骨头（`Tube01`）上，
 —— 被一起带上去、再放下来。
 它是个坡、从来不是高地：
 视野所读的字段 `levelAt` 完全不问会动的甲板。
+
+一个在上升中**被切断**的锥体从它已到的高度沉下去。
+Death clip 开场在一个已经立着的锥体上（`Tube01` 在 78），
+于是从它第一帧播起，一个还在地下的锥体
+会从地里弹出来、再落下去。
+`fadeOutFx` 从抬升相符处接进那段 clip（`frameAtLift`）。
+Test of Balance 在每座 Volcano 上显出它：
+英雄自己的和一个隐藏 helper 的在同一刻、同一处开场，
+而英雄那个在十分之一秒后被停掉。
+从那里接进 clip 是我们的选择；
+真实客户端对一个这么早被切断的锥体画什么，没有核过。
+
+## 一个**脚本**挪动的甲板：Brown Elevator 的升降台
+
+甲板会动的另一种方式，是地图自己的脚本在它身上播一段 clip。
+`DTrx`（`ElevatorPuzzle.mdx` 的 "elevator"）是 `walkable`，
+而 Brown Elevator 把整个场地用 256 个静止的它铺出来，
+再用 `SetDestructableAnimation` 操作：
+"death third" 把一格抬到顶并保持在那儿，
+"birth" 把它放回竖井底下。
+模型唯一那根骨头（`goodWall01`）沿 Bezier 键爬升
+—— Stand 里 0、Stand Second 里 128、Stand Third 里 255.9 ——
+而每个 geoset 都骑着它，
+于是甲板就是静止的网格加上**脚本最后设的那段 clip** 里
+那根骨头的高度、在它设下的时刻
+（`MapDestructible.clip`、`deckLift`，按格自己的 1.1 缩放）。
+时间是 **SIM** 的时钟、绝不是被画实例的帧：
+`GetLocationZ` 读甲板，
+于是每个 peer 和一份 replay 都必须对它一致。
+改成从静止网格读，一格被抬起的甲板留在 23 单位高，
+而那格被画在约 305 高，
+每个英雄都**站进**升降台里、只露出一条血条。
+一份存档把那段 clip 连同时间一起写下（`SavedScene.destClips`）。
+
+站在地板上的不只是单位。
+一个脚本的点特效（`AddSpecialEffect`）、
+一个 buff 或法术的地画、
+一件掉落的物品、一具尸体和一个浮动文字标签
+也都问 `floorAt`：地图把它们放在一个点上、从不设 Z，
+而在一个抬起的升降台上，它们脚下的地形就是竖井底
+—— 它的死亡气团、尘云和爆炸被画在战斗下方约 280 单位。
+镜头的焦点、一栋建筑的座位和一座金矿仍只问地形。

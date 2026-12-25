@@ -68,7 +68,7 @@
 安装的结果逐格比对。它必须不留下任何一格差异；除 1.31.1 外，上表每个版本都做到了零差异。
 `pnpm versions:test` 用引擎自身的类、对着真实安装再证明一遍：
 
-    node tools/version-normalize-test.cjs "1.29.2=/path/to/Warcraft III (Legacy)" "1.21a=/path/…"
+    node tools/tests/version-normalize-test.cjs "1.29.2=/path/to/Warcraft III (Legacy)" "1.21a=/path/…"
 
 每个版本 168 张表、1 254 004 个单元格，全部读作 1.30.4 的样子（1.30+ 的存储以 CASC 挂载，标签
 沿用其归一化文件的名字）。只有 1.31.1 自己的存储多留下一行
@@ -117,8 +117,35 @@ docs/patches.md 已经说明过的残余项（被遗忘者圣骑士、装备系�
 - **文案。** 名称和提示文本用安装自带的 —— 那是暴雪的文字，不属于游戏数据。补丁链里四处提示文本
   `replace`（docs/patches.md）是按 1.30.4 的措辞写的，在 1.29.2 上会记 "has no … to replace"
   （致命一击、宁静）；在 1.21a 上是七处。这些技能所用的**数值**是对的，描述它们的句子仍是旧的。
-- **脚本。** `common.j` / `Blizzard.j` 用该版本自己的。更老的版本声明的 native 和 BJ 更少；地图若
-  调用较新的，会按 docs/map-compatibility.md 所述降级处理。
+- **脚本。** `common.j` / `Blizzard.j` 用该版本自己的，
+  在读入时被摆成 1.30.4 的 **SHAPE**
+  （`src/jass/scriptShape.ts`；表在 `src/jass/scriptShapeData.ts`，
+  由 `tools/gen-script-shape.mjs` 从 1.30.4 安装和一份
+  Luashine/jass-history 的 checkout 生成，
+  后者存着每个构建的 `Scripts\`）。
+  把每个被接受的版本比一遍，找出三种差别，
+  每一种都是静默失败：
+  - **数字挪过位置。** 1.29.0 … 1.30.1 把三个鼠标事件编在 269–271，
+    于是 SELL、SELL_ITEM、CHANGE_OWNER、每个 SPELL_*
+    和 PAWN_ITEM 在那里比引擎抛出的 1.30.4 数字高三个
+    —— 地图注册的每一个这类 trigger 都是聋的
+    （Founders of the North 的 Location Obelisk）。
+  - **字面量变成了 native。** ≤ 1.28 把玩家表写死在里头：
+    `PLAYER_NEUTRAL_AGGRESSIVE = 12`、`bj_MAX_PLAYERS = 12`
+    及各自相邻两个、`JASS_MAX_ARRAY_SIZE = 8192`。
+    它们变成 1.29 改成的那些 native（和 32768），
+    后者也答 24 玩家的桌子。
+  - **一个版本缺的东西。** ≤ 1.23 没有 hashtable、
+    没有 `agent`（35 个类型缺失或改了父级，
+    251 个 native 和 115 个 Blizzard.j 函数，按 1.17a 数），
+    ≤ 1.28 没有鼠标事件、24 种玩家颜色、动画枚举。
+    类型、native 和常量被声明；函数是**我们的**
+    （`src/compat/legacyBj.ts`），
+    在安装的 Blizzard.j 之后为它缺的名字载入。
+  `common.ai` 没有差别。一个 1.30.4 文件逐字节原样通过；
+  `JASS_HISTORY=<checkout>/war3extract node tools/tests/jass-script-shape-test.cjs`
+  把每个构建的真实脚本经解释器载入，
+  并核对其每个 1.30.4 常量都取 1.30.4 的值。
 - **UI 文件。** FrameDef 用该版本自己的。见下文的缺口。
 - **美术。** 各版本绘制自己的模型和贴图。较新补丁**新增**的美术会被派生（下一节）或缺省。
 

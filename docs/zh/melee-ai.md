@@ -6,7 +6,8 @@
 > `MeleeStartingAI` 路径、
 > 或一个电脑玩家的行为之前先读本文。议题 #119。
 >
-> 这是**暴雪的**对战 AI 移植。
+> 这是**暴雪的**对战 AI，**从玩家自己的安装里运行**：
+> OpenWar3 不带任何 `.ai` 文件的拷贝或翻译。
 > OpenWar3 自己的第二个
 > —— 由 Advanced Options 里一个复选框入座的 Computer+
 > —— 是 [`computer-plus.md`](../computer-plus.md)。
@@ -27,19 +28,48 @@ Warcraft III 的 melee 电脑玩家
 
 | 层 | 在 WC3 里 | 这里 |
 | --- | --- | --- |
-| 策略 —— 建造顺序、升级优先级、采集切分、何时进攻 | `human.ai` / `orc.ai` / `elf.ai` / `undead.ai`（各约 650 行） | [`human.ts`](../../src/ai/human.ts)、[`orc.ts`](../../src/ai/orc.ts)、[`elf.ts`](../../src/ai/elf.ts)、[`undead.ts`](../../src/ai/undead.ts) |
-| 库 —— build array、`TownCount`、`OneBuildLoop`、`SingleMeleeAttack`、`PickMeleeHero` | `common.ai`（2582 行） | [`aiPlayer.ts`](../../src/ai/aiPlayer.ts) |
-| Native —— `SetProduce`、`HarvestGold`、captain、`GetCreepCamp` | `Game.dll` 里的 C++ | [`aiPlayer.ts`](../../src/ai/aiPlayer.ts) + [`index.ts`](../../src/ai/index.ts) |
+| 策略 —— 建造顺序、升级优先级、采集切分、何时进攻 | `human.ai` / `orc.ai` / `elf.ai` / `undead.ai`（各约 650 行） | 玩家自己的文件，由 [`scriptAi.ts`](../../src/ai/scriptAi.ts) 跑 |
+| 库 —— build array、`TownCount`、`OneBuildLoop`、`SingleMeleeAttack`、`PickMeleeHero` | `common.ai`（2582 行） | 玩家自己的文件，也照跑，除了 `OneBuildLoop`，它由 [`aiPlayer.ts`](../../src/ai/aiPlayer.ts) 应答 |
+| Native —— `SetProduce`、`HarvestGold`、captain、`GetCreepCamp` | `Game.dll` 里的 C++ | [`aiPlayer.ts`](../../src/ai/aiPlayer.ts)（Computer+ 也建在它上面）+ [`scriptAi.ts`](../../src/ai/scriptAi.ts) 里的 `ScriptSeat`/`ScriptCaptain` |
 
 脚本在安装里、
 是顶行一切的真相源。
 `pnpm data:extract` 把它们放在
 `Warcraft III/ExtractedData/merged/Scripts/`。
-**改这里的数字之前先读它们**
-—— 种族文件里每个阈值都是转写，
-而一次"调参微调"
-除非参考这么说、
-否则就是对参考的偏离。
+它们原样运行，
+于是每个安装跑自己那个版本的脚本，怪癖一并带上。
+
+**本仓库里不属于任何种族脚本**，
+不论 JASS 还是 TypeScript：像别的每一样资产一样，
+它们在运行时从玩家自己的安装读取
+（直到 0.4.60 为止它们是在这里重新实现过的）。
+
+### 一个 melee 座位给脚本加了什么
+
+`RtsController.meleeAi` 是它自己的一个 `ScriptAi`（`melee = true`），
+与跑地图和章节脚本的那个并排。
+一场 melee 对局有几样脚本里没有任何一行做的事，
+因为那是引擎做的。全是**我们的**：
+
+- **城镇被防守**（`ScriptSeat.defendTown`，在 `SetDefendPlayer(true)` 上）：
+  每个能打的单位被 attack-move 到离某个城镇最近的敌人。
+  绝不派 **PEON**（Peasant 有武装、仍不是士兵），
+  也绝不派去一个只是歇在城镇旁的野怪营地
+  （`AiPlayer.townThreat`、`ignoresRestingCreeps`；
+  Computer+ 不被问，它的塔行自己读它）。
+  两者都曾错过一次，而在 Twisted Meadows 上，
+  一条 Red Drake 的营地就落在基地半径内，
+  一个电脑把全班人马派过去、整局一点矿没采。
+- **没有单位被给守卫岗位**，Ignore/Recycle Guard Position 到不了这些座位。
+- **Entangle** 在每遍建造 pass 末尾施放（`entangleMines`）。
+- **`HarvestWood` 问到一个不存在的城镇**时回退到第一个（下面的 RoC elf.ai）。
+- **`GetCreepCamp` 在其窗口里什么都没有**时答一个更容易的营地，然后是敌方基地。
+- **`GetAllianceTarget`** 答一个结盟的 melee 电脑的目标，绝不答提问者自己的。
+- **没有大厅被为升 tier 而空置**（`AiPlayer.holdsHalls`，只属于 Computer+）。
+
+它的命令像一个人的一样被**记录**进 replay，
+且回放时它不思考（地图自己的 `.ai` 会再跑），
+于是一份 replay 不依赖看它的安装是哪一个。
 
 ---
 
@@ -85,7 +115,7 @@ call SetBuildUnit(  7, PEASANT      )   // "…然后第 7 个农民"
    一个买不起的 *upgrade* 行被跳过而非中止
    —— `StartUpgrade` 的 `false`
    被其调用方丢弃
-   —— 而那个不对称是暴雪的、不是移植产物。
+   —— 而那个不对称是暴雪的。
 
 3. **`TownCount` 把升级形态折回它们的基础。**
    一座 Castle 满足"有一座 Town Hall"；
@@ -329,7 +359,7 @@ call SetPeonsRepair(true)          // common.ai 792, StandardAI 内
   在切片被填时已被占
   （`applyHarvest` 跳过一个在修理活上的工人），
   而其余那队人围绕它被重新分配。
-  由 [`tools/ai-repair-test.cjs`](../../tools/ai-repair-test.cjs) 钉住。
+  由 [`tools/tests/ai-repair-test.cjs`](../../tools/tests/ai-repair-test.cjs) 钉住。
 
 ## 暗夜精灵的金子是一次**施法**、
 不是一条建造指令
@@ -374,7 +404,7 @@ call SetPeonsRepair(true)          // common.ai 792, StandardAI 内
 回家、并一直"retreating"
 直到它恢复到 70%。
 
-## 刻意**没**移植的
+## 引擎侧不做的
 
 这些各自是引擎机器、
 而非一行脚本，
@@ -383,9 +413,6 @@ call SetPeonsRepair(true)          // common.ai 792, StandardAI 内
 - **`GetMegaTarget` / `GetEnemyPower`**
   —— 一次以引擎对对手军队强度的
   滚动估计为键的全力进攻。
-- **`SetAllianceTarget` / `GetAllianceTarget`**
-  —— 结盟电脑经一条我们没有等价物的通道
-  商定一个目标。
 - **Zeppelins**
   （`PurchaseZeppelin`、`LoadZepWave`）
   —— 买一架 Goblin Zeppelin、
@@ -414,7 +441,7 @@ call SetPeonsRepair(true)          // common.ai 792, StandardAI 内
 写 `COMPUTER_NEWBIE "Computer (Easy)"`、
 `COMPUTER_NORMAL "Computer (Normal)"`、
 `COMPUTER_INSANE "Computer (Insane)"`
-—— 而经大厅到 `MeleeAi.add` 的值
+—— 而经大厅到 `ScriptAi.add` 的值
 就是 `MeleeDifficulty()` 自己：
 common.ai 的
 `MELEE_NEWBIE` 1 /
@@ -434,12 +461,12 @@ orc.ai 10、elf.ai 10、undead.ai 6），
 
 | 一个 easy 电脑放弃什么 | 在哪 |
 |---|---|
-| `SetGroupsFlee` / `SetHeroesBuyItems` / `SetSmartArtillery` / `SetTargetHeroes` / `SetUnitsFlee`，全是 `not isNewbie` | `StandardAI`，common.ai 781。那些开关本身[未被移植](#刻意没移植的)，于是这一行是 easy 尚非差别的唯一一处 |
-| 1 级以后的每个升级 —— `SetBuildUpgr` 干脆丢行 | common.ai 1024 → `AiPlayer.setBuildUpgr` |
-| 它的第二个英雄，直到一座 Keep/Stronghold/Castle/Tomb 立起（暗夜还要四口 Moon Wells）—— 加上暗夜的第三个英雄 | 四个种族文件的 `heroId2`/`heroId3` 行 → [`human.ts`](../../src/ai/human.ts) 及其三个兄弟里的 `newbie` 标志 |
+| `SetGroupsFlee` / `SetHeroesBuyItems` / `SetSmartArtillery` / `SetTargetHeroes` / `SetUnitsFlee`，全是 `not isNewbie` | `StandardAI`，common.ai 781。那些开关本身[未被应答](#引擎侧不做的)，于是这一行是 easy 尚非差别的唯一一处 |
+| 1 级以后的每个升级 —— `SetBuildUpgr` 干脆丢行 | common.ai 1024 |
+| 它的第二个英雄，直到一座 Keep/Stronghold/Castle/Tomb 立起（暗夜还要四口 Moon Wells）—— 加上暗夜的第三个英雄 | 四个种族文件的 `heroId2`/`heroId3` 行 |
 | 它的塔、tier-2/3 生产和额外兵营 —— 40 次里的大半，各是一个围着一 build 行的 `!= MELEE_NEWBIE` | 同样那四个文件 |
-| 及时拒止扩张：它得先看见三次（有盟友的 normal 一次；其余立刻行动） | common.ai 2220 → `MeleeAi.pickTarget` |
-| 它开局的头四分钟，以及此后每波之间一分钟 | common.ai 的 `Sleep(240)`/`Sleep(60)` → `NEWBIE_FIRST_WAVE_DELAY`/`NEWBIE_WAVE_GAP` |
+| 及时拒止扩张：它得先看见三次（有盟友的 normal 一次；其余立刻行动） | common.ai 2220 |
+| 它开局的头四分钟，以及此后每波之间一分钟 | common.ai 的 `Sleep(240)`/`Sleep(60)` |
 
 **Insane 完全在**引擎**里。**
 `MELEE_INSANE` 在五个文件里
@@ -675,10 +702,28 @@ Renew 是工人的活），
 （Kaboom!、Unstable Concoction）
 和那帖什么都没记的军队后勤法术
 （Blink、Mass Teleport、那些法杖）。
+**Sentry Ward**（`Aeye`）在开发者的决定里也在此列：
+经典 AI 的、地图脚本的或野怪营地的 Witch Doctor
+只插 Healing Wards 和 Stasis Traps。
+**Absorb Mana**（`Aabs`）出于同一决定：
+免费、无冷却、且被推导成一个治疗，
+它让一个 Destroyer 一遍遍吸取自己的军队。
+Devour Magic 仍会施放。
+
+**Unholy Frenzy**（`Auhf`）落在施法者自己一方、
+正挥向敌人的某一个身上，
+绝不落在施法者自己、也绝不落在敌人身上（`fighterBuff`）。
+它的行没写阵营，于是过去一个 Necromancer
+或一个野怪营地的 Darkweaver 给正与它交战的一方加速。
+一张地图写明 `enemy` 的拷贝仍照那里瞄。
+**Anti-magic Shell**（`Aams`）在其行未指名一方处同理
+（`[Aams]`、`[ACam]`；TFT Banshee 的 `[Aam2]` 写 `friend,self`）。
+两种 buff 都不落在一个已经穿着它的身体上、
+或同一方另一个施法者正准备给它上的身体上（`buffOnItsWay`）。
 
 ### 验证它
 
-[`tools/ai-casting-test.cjs`](../../tools/ai-casting-test.cjs)
+[`tools/tests/ai-casting-test.cjs`](../../tools/tests/ai-casting-test.cjs)
 （`pnpm sim:test`）
 在一个真实 `SimWorld` 上驱动挑选器
 —— 合法性门必须是真的，
@@ -687,7 +732,7 @@ Renew 是工人的活），
 实机，
 `?dev&map=EchoIsles&ai=insane`
 加一场摆好的战斗
-展示 Purge、Sentry Ward、
+展示 Purge、Healing Ward、
 Shock Wave、War Stomp 和
 Feral Spirit 在头几秒内发出，
 且几秒后每个施法者干涸：
@@ -745,7 +790,7 @@ Feral Spirit 在头几秒内发出，
 缺脚本的 melee 地图
 （名册、钱袋、英雄上限等等）。
 
-## 一张地图自己的 AI：脚本被**跑**、不是被移植
+## 一张地图自己的 AI 脚本
 
 `StartMeleeAI(p, name)` 接任何文件名，
 而四个种族文件只是
@@ -764,8 +809,8 @@ Blizzard.j 的 `PickMeleeAI` 传的名字。
 并以未动的起始金结束每局。
 现在一个不是四个种族文件之一的名字
 （按 **basename** 匹配，
-于是 `Scripts\human.ai` 仍是 human 移植）
-被**运行**
+于是 `Scripts\human.ai` 是一个 melee 电脑）
+被作为地图自己的**运行**
 （[`src/ai/scriptAi.ts`](../../src/ai/scriptAi.ts)），
 而一个哪儿都找不到的文件
 不入座任何东西、而非一个种族 AI。
@@ -805,7 +850,7 @@ Blizzard.j 的 `PickMeleeAI` 传的名字。
   它把脚本的 `build_*` 数组
   逐行交过来
   （`AiPlayer.setBuildRow`）、
-  并跑移植的循环。
+  并跑那个循环。
   它上面的一切
   —— 编辑器的优先级、
   `SetBuildAll`、`HarvestGold`
@@ -819,8 +864,8 @@ Blizzard.j 的 `PickMeleeAI` 传的名字。
   `AttackMoveKill`/`CaptainRetreating`…
   在 WC3 里是引擎状态；
   `ScriptCaptain` 就是它，
-  以 melee 移植自己的份额
-  拆开并重组。
+  在自身生命的 35 % 处拆开、
+  70 % 处重组。
   何时编队、打什么、何时放弃
   留给脚本
   （`FormGroup`、`AttackMoveKillA`、
@@ -846,7 +891,7 @@ Monolith 的 "Attack Enemy" 触发器
 除以它，
 于是每个 AI 线程永远睡），
 且 `CommandAI` 曾是 no-op。
-`tools/ai-script-test.cjs`
+`tools/tests/ai-script-test.cjs`
 无头跑真实的 `Murloc_AI.ai`。
 
 ### 一个**没有**脚本的电脑仍会施法
@@ -1024,7 +1069,7 @@ common.j native）、
   —— 八个脚本仍带着设计者的调试开关，
   且它们被拒绝。
 
-`tools/ai-campaign-script-test.cjs`
+`tools/tests/ai-campaign-script-test.cjs`
 跑真实的 `h02_red.ai`
 （defenders、guards、Ignore、
 两次 suicide 波）
@@ -1079,7 +1124,7 @@ AI 等那个 town、
 
 `RtsController.tick` 在
 一个冻结 LAN 客户端从不进入的
-分支里驱动 `MeleeAi`，
+分支里驱动 `meleeAi`，
 于是 AI 每局想一次、
 而非每台机器一次，
 且它的决定作为普通快照状态到达客户端。
@@ -1110,7 +1155,7 @@ AI 等那个 town、
   它自己的触发器、
   和章节自己的 `.ai` 脚本
   （见上"战役章节"），
-  从不是一个种族移植
+  从不是一个种族脚本
   —— 那会让 Illidan 的 Naga
   架起 Moon Wells。
 
@@ -1126,7 +1171,7 @@ Advanced Options → Visibility →
 
 ## 《混乱之治》
 
-这里的种族文件是**资料片**的脚本。
+活着的种族文件是**资料片**的。
 在《混乱之治》上（docs/editions.md）
 一条为**本版本造出**的 id 的 build 行
 永不进 build 清单
@@ -1144,11 +1189,10 @@ Advanced Options → Visibility →
 卡在 10/10 人口、
 银行里两千金，
 同时排着永不弹出的单位。
-一次 build `pickMeleeHero`
-从三个英雄里抽
+`PickMeleeHero` 从三个英雄里抽
 —— common.ai 自己的
 `VersionCompatible(VERSION_FROZEN_THRONE)`
-分支。
+分支，它问 edition。
 
 一个 **LUMBERJACK** 从不被派往
 一个野怪营地正站着的那棵树
@@ -1174,9 +1218,7 @@ Advanced Options → Visibility →
 `Melee_V0\Scripts\human.ai` /
 `orc.ai` / `undead.ai` / `elf.ai`，
 RoC 自己的四个，
-在 [`src/ai/roc/`](../../src/ai/roc/) 里
-逐个函数移植
-（`MeleeAi.add` 按 `isRoc()` 挑那组）。
+由版本 overlay（docs/editions.md）在活路径 `Scripts\` 上供出。
 它们跑在与资料片相同的 common.ai 上
 —— 没有 `Melee_V0\Scripts\common.ai`
 —— 于是上面关于 build 循环、
@@ -1187,8 +1229,7 @@ captain 和采集计划的一切都成立，
   不是一个单位计数。**
   `FoodPool(food, weak, id1, use1,
   strong, id2, use2)`
-  （common.ai 1193、
-  `AiPlayer.foodPool`）
+  （common.ai 1193）
   一旦被允许就把 `food`
   花在强类型上、
   此前花在弱的上
@@ -1212,16 +1253,13 @@ captain 和采集计划的一切都成立，
 - **一波等它的**英雄**和一条前线。**
   每个 `setup_force` 以
   `AwaitMeleeHeroes()` 开头
-  （common.ai 2510、
-  `AiPlayer.awaitMeleeHeroes`：
+  （common.ai 2510：
   一旦第二个英雄曾站过，
   波也等它、
   除非想要扩张）
   随后一个计数
   —— 五个 Footmen、
   四个 Grunts/Raiders/Taurens。
-  captain 把这些 **POLL** 为
-  `waveGate`。
   不死族的是它的 ghoul 切分：
   第一波带四个 Ghouls、
   第二波五个、不论站着什么；
@@ -1246,8 +1284,7 @@ captain 和采集计划的一切都成立，
   资料片的四个在那里总传 `false`。
 
 - **波周围没有 easy 电脑的
-  `Sleep(240)`/`Sleep(60)`**
-  （`MeleeScript.newbieSleeps`）。
+  `Sleep(240)`/`Sleep(60)`**。
 
 - 文件自己的更小几样：
   human.ai 的 `startup` latch
@@ -1273,5 +1310,6 @@ elf.ai 最后一行采集是
 在 town 1 不存在期间、
 那个切片被问 town 0。
 那个兜底是我们的。
-`tools/ai-roc-script-test.cjs`
-钉住座位、food pools、latch 和门。
+`tools/tests/ai-melee-script-test.cjs`
+跑全部八个文件、并钉住这一处和
+"什么是一个 melee 座位给脚本加了什么" 的其余部分。

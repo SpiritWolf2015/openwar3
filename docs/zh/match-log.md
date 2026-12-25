@@ -32,8 +32,16 @@
 
 ## 一份日志说了什么
 
-一个头（`#` 行）：地图、版本、edition、补丁等级、
-模式、游戏速度、种子，以及每个座位
+一个头（`#` 行）：地图、版本、
+玩家文件夹是哪个 Warcraft III 构建
+（`warcraft iii: 1.29.2 (MPQ, .build.info 1.29.2.9232-legacy-tft, played as 1.30.4)`
+—— `installedBuild`，vfs/loader.ts；
+一个 1.29 安装读自己脚本的方式不同，docs/versions.md）、
+edition、补丁等级、模式、游戏速度、种子
+（对局未命名时**摇出**的那个，
+如 `seed: 1234567 (random)`
+—— 与开发工具 Seed 行显示并复制的同一个数），
+以及每个座位
 —— `P1 Computer+ — orc, team 2, Computer+ (Insane)`。
 然后每个事件一行，盖**游戏**时钟的戳，
 且在涉及玩家处带 `P<n>` —— 于是 `grep ' P1 '`
@@ -70,13 +78,60 @@ VICTORY/DEFEAT。每 30 游戏秒一个每玩家的 STATUS 块
 生产/击杀单位数、最大军队、金币、木材、
 损失的维护费、科技 %、英雄。
 
+## 战斗
+
+每一次**扣掉生命的一击**都被计数，按**造成它的玩家**和**那一击的种类**分。
+每个 30 秒的 STATUS 块随后给每个玩家带一条 COMBAT 行：
+它造成了什么、伤害多的在前，以及它承受了什么。
+
+```
+[07:30] COMBAT P0 dealt 1471 in 62 hits: melee 54 hits 1315 dmg (3 kills), missile 8 hits 156 dmg · took 685 in 34 hits
+[07:30] COMBAT P1 dealt 1254 in 71 hits: missile 70 hits 1227 dmg (2 kills), Impale 2 hits 102 dmg · took 750 in 78 hits
+```
+
+无头测试工具还能把每一次击打写成自己的一行
+（它的 **Combat log** 输出，`MatchLogSink.combat`）。
+runner 把那些行单独归档在 `.combat.log`（docs/headless-tests.md）：
+
+```
+[07:34.6] HIT P0 Crypt Lord#146 -> P1 Demon Hunter#136 Impale 42.0 hp 354->312
+[06:50.8] HIT creep Renegade Wizard#87 -> P0 Skeleton Warrior#174 Purge 200.0 hp 180->0 KILL
+```
+
+一条 HIT 行这样读：
+
+- **时间戳**精确到游戏秒的十分之一。
+- **两个单位**各是所有者、名字和 sim 的单位 id。
+- **种类**是下列之一：
+  - `melee`、`missile` 或 `splash`：一次攻击；
+  - `cleave`、`pulverize`、`orb` 或 `on-hit`：搭一次近战挥击的东西；
+  - `thorns` 或 `spiked barricades`：被击单位或建筑还回去的；
+  - 一个法术，**按它的名字**：在该法术 handler 运行期间落地的一切；
+  - `effect`：其余一切，如一次灼烧、一个光环或随时间落地的伤害。
+- **数额**是真正**扣掉**的生命，在护甲、法力护盾和一切减免之后。
+
+它看不到的：少数直接花 `hp`、而不落一次击打的效果
+（某些吸取和随时间伤害的 tick），
+以及伤害比自己 handler **更晚**落地的法术
+（一道 Blizzard 波、一颗 Inferno 流星）。
+那些被计作 `effect`，而不是按法术的名字。
+
+它是对局日志的第二个钩子，`SimWorld.damageObserver`，
+在生命扣掉之后立刻于 `landDamageInner` 里调用。
+种类是 sim 的 `blowKind`，攻击路径在自己周围设好它。
+钩子是只读的，在没人在记录的世界里为 null。
+
 ## 它如何保持轻量
 
 - **每游戏秒看一次，靠 diff。** 它走一遍单位表，
   与一秒前所见的比较 —— 诞生、建筑的
   `constructionLeft` 到 0、类型变化、英雄等级、研究等级
-  —— 而不是钩住 sim 内部。**唯一**的钩子是死亡
-  （`SimWorld.deathObserver`），因为只有死亡那一刻知道击杀者。
+  —— 而不是钩住 sim 内部。**两个**钩子是死亡
+  （`SimWorld.deathObserver`），因为只有死亡那一刻知道击杀者，
+  以及一次击打（`SimWorld.damageObserver`，上面的"战斗"），
+  因为一次击打什么都没留下可 diff。
+  它每 sim **STEP** 被问一次（秒与秒之间很便宜），
+  于是一个有很多加速步的帧仍准时给每一秒盖章。
   它从不测帧；那是可选开启的 perf 记录器的活。
 - **行被缓冲、每 5 s 冲刷一次**（以及 `pagehide` 时），
   于是一次崩溃最多丢五秒 —— 值得读的对局往往正是

@@ -133,7 +133,7 @@ Scourge of Lordaeron 里一个 Grunt
 一个 Knight 打 19+2d5 对 28+2d5。
 读错数据集什么都不会坏
 —— 只是每场战斗都被悄悄按另一个游戏平衡了。
-`tools/sim-edition-data-test.cjs` 拿安装钉住整条链：
+`tools/tests/sim-edition-data-test.cjs` 拿安装钉住整条链：
 覆盖层本身
 （含 `UI\FrameDef\InfoPanelStrings.fdf` 的孪生，
 它归档在文件夹的一种**不同拼写**下
@@ -398,10 +398,10 @@ The Scourge of Lordaeron、
 经典电脑玩**各**版本自己的脚本：
 在《混乱之治》上一个座位跑
 `Melee_V0\Scripts\*.ai`，
-在 `src/ai/roc/` 里逐个函数移植
-（由 `MeleeAi.add` 里的 `isRoc()` 挑），
+由版本 overlay 在活路径上供出，
 在《冰封王座》上跑资料片的
-`Scripts\*.ai`（`src/ai/*.ts`）。
+`Scripts\*.ai`。两者都从安装里运行
+（`src/ai/scriptAi.ts`）。
 两者是同一个 common.ai 上的不同策略
 —— 安装里没有
 `Melee_V0\Scripts\common.ai`
@@ -410,7 +410,7 @@ docs/melee-ai.md 的 "Reign of Chaos" 列出差异。
 两者仍丢掉任何 id 不被已加载科技树造出的
 建造行（`AiPlayer.makeable`），
 并从三个里抽英雄
-（`pickMeleeHero`，common.ai 自己的
+（`PickMeleeHero`，common.ai 自己的
 `VersionCompatible` 分支）。
 Computer+ 没有 RoC 脚本可循：
 它把每个种族表过一遍 `tableForEdition`

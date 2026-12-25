@@ -26,4 +26,4 @@ Warcraft III 1.30 没有游戏内语音，所以这里没有一样是游戏的 �
   按当前 Ally Color Mode 所涂的方式（`unitColor`，与聊天名字一样）
   —— 所以牌子本身就是队伍；没有单独的点。
   每 100 ms 重读一次，好让 Alt-A 重绘一块活牌子。
-- **测试：** `tools/voice-test.cjs`（路由、µ-law、说话者顺序）。
+- **测试：** `tools/tests/voice-test.cjs`（路由、µ-law、说话者顺序）。

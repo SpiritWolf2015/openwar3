@@ -87,7 +87,7 @@
 |---|---|---|
 | 不造成伤害 | `applyDamage` | **攻击**路径。这一下仍必须**落地** —— 它记录命中好让武器对护甲的音响触发，**且被应答**（`noteAttacked` / `revealFoggedAttacker` / `provoke`，即 `landDamage` 所跑的同样三个），然后才返回 0。提前退出会让副本对着一个永不醒来的营地无声挥舞，瞬间认出它们 —— 还让镜像免费侦察营地。`landDamage` 替我们做不了：它在 `amount <= 0` 处早就返回，远在 `provoke` 之前。 |
 | 承受 200% | `landDamage` | 真正的咽喉。`spellDamage` 整个跳过 `applyDamage`，而 Dispel Magic 打中召唤物正是必须翻倍的情形。 |
-| 不能施法 | `issueCast` | 给触发器/热键/自动施法的兜底。命令卡也不发技能按钮（`pushAbilityButtons`）—— 一张满是技能却静默拒绝的卡读起来像 bug。 |
+| 不能施法 | `issueCast` | 给触发器/热键/自动施法的兜底。命令卡只显示它的被动（`pushAbilityButtons`，下面 *命令卡* 一节）—— 静默拒绝的技能读起来像 bug。 |
 | 不能捡物品 | `pickUpItem` | 每条进来的路（走过、右键、触发器的 `UnitAddItem`）都汇到那一道门。 |
 | 不是商店顾客 | `isPatron` | 一次购买**不**经 `pickUpItem` —— `purchaseItem` 直接写进买家的物品栏 —— 于是副本曾是个完美的购物者：金币离开钱袋、药水进了一具不能喝、且 60 秒后 pop 的身体。一个谓词，因为有五个调用方问它（顾客名单、Select User 及其重新校验、采纳 pass、购买），而一个提供买家随后又拒绝的商店是同一个 bug 两遍。 |
 | pop 而死 | `kill` → `unsummon` | 幻象从不播死亡动画：它被 `unsummonArt`（buff 的 `Specialart`）取代。无尸体、无 XP —— 它从来只是一幅画。 |
@@ -126,6 +126,14 @@
   四张一模一样的脸，
   而网格正是你从中挑出一个的地方。
 
+  一个**真正的召唤物**的时钟也照这条规则（开发者的规定）：
+  敌人点一个 Water Elemental 完全看不到条，
+  而 `snapshotFor` 把它的时钟作为 0 发过去。
+  仍然传过去的只有它**是**召唤物这一点，
+  因为客户端自己的目标选择要问它。
+  一个限时形态的时钟（Militia 的 40 秒）
+  和 Hex / Polymorph 的也照同一条规则。
+
 对敌人，`isSummon`/`isIllusion` 都报 `false`，
 于是镜像保留英雄的 XP 条、
 无洗色、无计时器 —— 一个普通剑圣。
@@ -144,21 +152,14 @@
 所以这是一个谓词而非三个
 —— 洗色、计时器和肖像半身像全都跟着它。
 
-**他们看到的那条是**本尊**的**，
+**他们看到的那条起于**本尊**的**，
 不是一个复制等级下的空条：
-`IllusionInit.xp` 把英雄的经验带进来，
-而 `mirrorXpToIllusions`
-（由 `gainXp`、`setHeroXp`、
-`setHeroLevel` 和 `levelUpIllusion` 调用）
-在副本整个 60 秒里保持它。
-一个镜像自己什么都不挣 ——
-它被**显示**成它英雄的。
+`IllusionInit.xp` 把英雄的经验带进来。
 留成生成默认值，
 敌人的面板会在副本上读
 "Level 5 … 0 / 2300"，
-而真剑圣读的是四分之三满：
-这个技能本为隐藏的答案，
-被印在他们自己的屏幕上。
+而真剑圣读的是四分之三满。
+此后两者可以分道 —— 见 *升级*。
 （所有者根本看不到这条 —— 他们拿到计时器
 —— 这正是它容易被留错的原因。）
 
@@ -169,11 +170,10 @@
 `gainXp` 也拒绝它。
 算作分享者时，
 一个和自己三个镜像站一起的剑圣
-把每次击杀四等分、只存下四分之一
-—— 而那三个四分之一哪儿也没去，
-因为镜像 pass 随后把他更小的总数
-写回副本上。
+把每次击杀四等分、只存下四分之一：
 Mirror Image 让它自己的施法者升级*更慢*。
+一个镜像被付的，是在它英雄那份之外、
+从他自己的所得里另给的（`imageXp`）。
 
 MPQ 里没有任何东西带这个洗色
 （`AOmi` 没声明颜色字段）；
@@ -195,9 +195,12 @@ MPQ 里没有任何东西带这个洗色
 - **等级** —— 生成让每个英雄从单位**类型**的
   1 级开始，于是一个 5 级剑圣
   会召出三个 1 级副本。
-- **经验** —— 那个等级下面的条，
-  且在副本整个生命里都保持是英雄的
-  （见 *不对称*）。
+- **经验** —— 那个等级下面的条
+  （见 *不对称* 与 *升级*）。
+- **生命值** —— 本尊**当前**的：一个 35 / 925 的 Death Knight
+  被复制成 35（FunnyWarcraft3，"Everything about Wand of Illusion"，
+  2:47；7:10、12:05 和 17:00 一致）。录像拍的是法杖；
+  Mirror Image 按同样处理。
 - **蓝** —— 本尊*付过施法之后*的池。
   （`AOmi` 的花费在施法提交时预先扣掉，
   于是序列开始时读到的值已是施法后。
@@ -257,19 +260,52 @@ Claws of Attack 翻三倍。
 
 ### 升级
 
-镜像随本尊升级
-（`levelUp` → `levelUpIllusion`），
-nova 之类一应俱全
-—— 一个在镜像立在身边时叮了一声的剑圣，
-否则会是四个里唯一长大、闪光、回满的那个。
+**一个 Mirror Image 随本尊一起升一级**，属性等等全带上。
+两者只在一次击杀值超过一级时才分开：它从本尊的击杀里挣自己的经验
+（`imageXp`），同样的数量、记在它自己的条上、带自己的 "+N"，
+一点不从他那里拿 —— 且一次击杀**最多升一级**，多出来的丢掉。
+一个杀掉 10 级野怪（+800）的 1 级剑圣到 3、他的镜像到 2；
+下一次是 5 和 3；七次之后 10 和 8
+（"Everything about Wand of Illusion"，1:04-1:42）。
 `illusionOf` 带着这条链接
 （按 owner+typeId 匹配是猜测，
 玩家一上场两个同类型就崩）。
-一个镜像自己什么都不挣：
-没有技能点（它不能学也不能放）、
-也没有 `HERO_LEVEL` 事件，
-那是**玩家**的英雄升级、必须触发一次、
-而非每副本一次。
+它没有技能点（不能学也不能放）、
+也不发 `HERO_LEVEL` 事件，
+那是**玩家**的英雄升级。
+**一根法杖造出的英雄副本什么都不挣**
+（1:46-1:50），这正是 `IllusionInit.sharesXp` 区分的。
+一个**脚本**设定英雄的等级或经验时，
+会连他的 Mirror Images 一起设
+（`mirrorXpToIllusions`、`levelUpIllusion`）；没有录像展示这一点。
+
+### 什么能一碰就毁掉一个
+
+Hex、Polymorph、Charm、Possession 和 Transmute 都可以**对着**一个幻象施放：
+蓝付掉、副本没了、谁也拿不到什么（`SpellApi.popIllusion`）。
+Life Drain 和 Siphon Mana 在光束开始约一秒后做到（`tickDrains`）。
+Cripple、Cyclone 和 Doom 不会，一次驱散只造成它的召唤伤害、翻倍。
+Control Magic 拒绝副本（"Must target summoned units."），
+两根法杖则各有一句给它的提示（"Unable to target illusions."）。
+全部来自 "Everything about Wand of Illusion"
+（0:11-0:45、9:59-10:46、12:44、18:15）。
+
+### 本尊的那些仍然不起作用的
+
+副本的 Amulet of Spell Shield 挡不住什么、
+它的 Runed Bracers 也减不了什么
+（`IllusionsGetMagicResist` = 0）；
+一个 Demolisher 副本的 Burning Oil 烧起来但伤不到谁；
+一个 Lava Spawn 的副本从不分裂。
+但副本那无害的一击会打断一瓶 Healing Salve。
+
+### 命令卡
+
+副本的命令卡显示本尊的**被动**与光环，
+按它被造出时的等级（`SimUnit.cardRanks`），
+且没有任何需要按下的东西。
+副本自己技能上的等级保持 0，
+否则它的 Critical Strike 和 Evasion 就要开始生效了。
 
 ## Mirror Image 的分段
 
@@ -351,7 +387,7 @@ Mirror Image 不是"召唤 N 个副本"；
   （分身走进队伍前方的橙/红野怪营地），
   以及为什么必须把幻象排除在
   衡量军队的每一项读数之外：
-  它不造成伤害、满血到达、
+  它不造成伤害、到达时就和本尊一样伤、
   不花人口、且本就是要死的
 - [`wc3-data-formats.md`](../wc3-data-formats.md)
   —— 各张表在哪

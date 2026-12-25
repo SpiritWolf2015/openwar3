@@ -287,7 +287,7 @@ AI 文件里每个数字都是**我们的**；
   从那里读（`applyMapItemData`）。
   AI 从注册表定价，于是与商店一致。
 
-`tools/ai-plus-warchasers-test.cjs` 钉住解析器
+`tools/tests/ai-plus-warchasers-test.cjs` 钉住解析器
 （指令、错拼、非指令、名字、治疗请求）、
 物品价格、选择器几何，
 以及 —— 在一个经 `WarChasersAi.tick` 的桩世界上

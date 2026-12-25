@@ -249,6 +249,18 @@ Storm Bolt、Firebolt 和 Bash
 或小号那套的什么都不写）
 —— 见 docs/creeps.md。
 
+### ……而一个没有模型的单位什么都不穿
+
+一个 buff 的模型挂在持有者的某个附着点上，
+于是 `spawnBuffFx` 等持有者的身体流式进来，
+如果没有要来的就一直等下去。
+一张地图的 dummy caster 常是这样一个单位
+（`umdl` = `none.mdl`）。
+美术过去在五秒后被立到地面上，
+而 Test of Balance 的 Smoke Bomb 背后、
+一个 dummy 身上的友方 Unholy Frenzy
+就在光秃秃的雪上烧着。
+
 ### Carriers —— 持有者**骑着**的 buff 模型
 
 四个 buff 行把通常关系翻过来：
@@ -474,7 +486,7 @@ mapViewer 的 `updateSummonLoops`），
 （它的 `collision` 32 说相反，
 原版游戏不这么干），
 而悬崖、树和建筑仍能挡它。
-见 `tools/sim-tornado-test.cjs`。
+见 `tools/tests/sim-tornado-test.cjs`。
 
 一个让 Cyclone 长期什么都不做的坑，
 且不是美术：
@@ -485,7 +497,7 @@ Divine Shield 规则），
 抹除如今放过无敌自己 **GROUP** 的每个 buff；
 此前眩晕在同一口气里进去、
 一个被 cyclone 的单位不可触碰地走开了
-（`tools/sim-invulnerability-test.cjs`）。
+（`tools/tests/sim-invulnerability-test.cjs`）。
 
 ## 3. Lightning —— 一条丝带，不是一个模型
 
@@ -600,6 +612,15 @@ Chimaera 的闪电攻击和 Drains
 `Effectsoundlooped`
 （drains 带 `SiphonManaLoop`）
 是一层为 channel 播放的 bed。
+
+一层 bed 绝不也是那次施放的音效。
+施放音效的最后猜测是"该 effect 文件夹里躺着的随便哪个 WAV"，
+而 Cloud 的文件夹里只有 `CloudOfFogLoop1.wav`，
+于是它开场时在自己的 bed 之上又叠了一整份 bed
+（`playSpellSound` 的 `bed`）。
+只有**字段**的 bed 被那样扣下：
+一个 drain 也点名一个 loop，
+而没有字段可播时，那个 WAV 就是它的施放音效。
 
 ## 一枚飞自己路径的导弹模型，与一个是一群的法术
 
@@ -749,7 +770,7 @@ channel 断时，
   《混乱之治》的 `Apos`
   是同样结局、前面没有 hold。
   `SimWorld.beginPossession`、
-  `tools/sim-possession-test.cjs`。
+  `tools/tests/sim-possession-test.cjs`。
 
 看着像其实不引导的：
 Flame Strike、Locust Swarm、

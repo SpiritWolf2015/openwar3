@@ -112,11 +112,20 @@ controller 的 AI 块内、其后。
    而帧循环一直在其中步进
    —— 一只小动物在它第一步上设的游荡时钟
    每次都不同。
-   世界现在从 `beginMatch` 起被按住
+   世界现在从 `loadMap` 造出它的那一刻起被按住
    （那个为 "press any key" 已存在的按住、
    提前取用）：
    被按住时建好并收养、
    在释放时开始。
+   它最初是在 `beginMatch` 里取的，
+   那留下了一道缝：`loadMap` 与 `beginMatch` 之间的搭设是 awaits，
+   而那里的一帧让世界**多走了一步**。
+   第 0 步于是晚了一步、
+   世界的时钟（`elapsed`）也快了一步，
+   这挪动了每个单位的索敌扫描（`acquireRearm`）。
+   一次没走同样那多余一步的回放
+   在第一次对野怪的战斗处分开
+   （由无头测试工具发现，docs/headless-tests.md）。
 2. **一个单位在它的**模型**到达时诞生。**
    一座建筑的地基、一个召唤物、
    一座缠绕或闹鬼的矿
@@ -758,7 +767,7 @@ JASS VM 连同其睡眠线程。
   即一份存档的代价。
 
 验证：
-`tools/replay-keyframes-test.cjs`
+`tools/tests/replay-keyframes-test.cjs`
 （在 `pnpm sim:test` 里）
 把一份记录过的无头对局的每个关键帧
 载入一个空世界、
@@ -809,7 +818,7 @@ Echo Isles 回放上带
 每次载入后每个单位恰好一具身体、
 画出的尸体是 sim 的、
 且砍倒的树重新立起又再次倒下。
-`tools/replay-keyframes-test.cjs`
+`tools/tests/replay-keyframes-test.cjs`
 也把每个关键帧
 压在无头对局的最后一步上
 并播放到同一个结尾。
@@ -890,7 +899,7 @@ View Replay 在版本**或**指纹相符时
 名字检查与清扫；
 `pnpm sim:test` 有
 记录 → 文件 → 回放往返
-（`tools/replay-roundtrip-test.cjs`）。
+（`tools/tests/replay-roundtrip-test.cjs`）。
 
 ## 尚未做
 

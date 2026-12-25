@@ -2,7 +2,7 @@
 
 [English](../grand-prix-ai.md) | 简体中文
 
-`src/ai/plus/grandprix/` —— 给暴雪卡丁车地图
+`src/ai/plus/azeroth-grand-prix/` —— 给暴雪卡丁车地图
 `Maps\FrozenThrone\Scenario\(8)AzerothGrandPrix.w3x`
 玩的赛车手。动它任何部分之前先读本文。
 
@@ -213,7 +213,7 @@ AI 不使用、且已写明：**矿车路口**
 
 ## 测过
 
-`tools/ai-plus-grandprix-test.cjs`（在 `pnpm sim:test` 里）
+`tools/tests/ai-plus-grandprix-test.cjs`（在 `pnpm sim:test` 里）
 无头跑**真实**的 `war3map.j`
 （`tools/grandprix-harness.cjs`：
 真实解释器跑在地图自己的 w3e 和 wpm 上的真实 SimWorld 里），

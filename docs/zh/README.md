@@ -31,6 +31,7 @@
 - [`terrain-culling.md`](terrain-culling.md) —— 只画你看得见的地形。
 - [`unplayable-area.md`](unplayable-area.md) —— 可玩地面周围的黑边与被挖掉的区域。
 - [`walkable-destructibles.md`](walkable-destructibles.md) —— 桥、坡道与二层：`walkable` 列和地面高度。
+- [`surrounds.md`](surrounds.md) —— 对着单位下 Move 就是跟随、什么能把一圈围死、以及一个敌人的身体能挡住行走者多久，来自游戏数据和在真实客户端录下的三份教程。
 - [`turning.md`](turning.md) —— 转向速率、推进窗口以及身体怎么转过来，从真实客户端量出（以及如何静默跑一个去量别的东西）。
 - [`spell-fx.md`](spell-fx.md) —— 一个技能显示自身的五套独立机制。
 - [`loading-screens.md`](loading-screens.md) —— 菜单与对局之间的加载屏。
@@ -82,6 +83,7 @@
 
 - [`windows.md`](windows.md) —— Windows 安装程序，以及应用在哪里找到游戏。
 - [`linux.md`](linux.md) —— Linux AppImage，包括 32 位那个。
+- [`macos.md`](macos.md) —— 通用 Mac 磁盘镜像的安装、构建与发布。
 
 ## 日志、测量与生成文件
 

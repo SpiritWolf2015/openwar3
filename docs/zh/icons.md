@@ -144,7 +144,7 @@ Advanced 显示第二个。
 游戏不为它画按钮（Frost Attack 的 `[Afrb]`），
 我们也不画。
 
-`tools/derived-art-test.cjs` 拿真实安装核对以上全部。
+`tools/tests/derived-art-test.cjs` 拿真实安装核对以上全部。
 
 ## 1.30 挪走的贴图
 

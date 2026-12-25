@@ -43,8 +43,8 @@ Acolyte 的 profile 在
 以及 `standWorkGold` / `playWorkAnimOnce` 在
 [`src/render/unitAnims.ts`](../../src/render/unitAnims.ts)
 和 [`src/game/rts.ts`](../../src/game/rts.ts)。
-由 `tools/sim-undead-test.cjs`
-和 `tools/sim-regen-test.cjs`（`pnpm sim:test`）核对。
+由 `tools/tests/sim-undead-test.cjs`
+和 `tools/tests/sim-regen-test.cjs`（`pnpm sim:test`）核对。
 
 ## 1. 荒芜是**地形**，且游戏里每栋建筑都对它有意见
 
@@ -235,6 +235,17 @@ can be placed on normal land"。
 经 `UISounds.slk` 的 `OffBlightUndead`
 → `AcolytePlacedOffBlight1.wav` 说出，
 与四族共用的 `CantPlace*`（"Unable to build there."）不同。
+
+旁边两列说地面**不可以**是什么、以及水得多近：
+`UnitBalance.preventPlace`（"Placement Prevented By"）
+和 `UnitData.requireWaterRadius`。
+每栋普通建筑禁止 `unbuildable`；
+五个船坞禁止 `unwalkable` 且要 384 内有水，
+于是它们落在浅滩（wpm `0x08`：可涉水、不可建造）
+或岸上，绝不在深水、也绝不内陆
+（[Errors] `Notonshoreline`）。
+`PathingGrid.placeable` / `waterWithin`、
+`tools/tests/sim-placement-test.cjs`。
 
 ## 3. 一个 Acolyte 召唤完就走开
 
@@ -1059,7 +1070,7 @@ Spirit Touch 的
 而 `organic` 拒绝它。
 它也不能修站在旁边的雕像、
 或一辆 Meat Wagon。
-`tools/sim-undead-test.cjs`
+`tools/tests/sim-undead-test.cjs`
 钉住以上全部。
 
 ## Graveyard 藏着的 Create Corpse（`Agyd`）
@@ -1077,7 +1088,7 @@ Spirit Touch 的
 和 Ghoul 的 Cannibalize
 提供一份**尸体供给**
 （`src/sim/world.ts` 的 `tickGraveyards`，
-由 `tools/sim-graveyard-test.cjs` 钉住）。
+由 `tools/tests/sim-graveyard-test.cjs` 钉住）。
 每个数都是该行自己的，
 列名由编辑器的名字
 从 `UI\WorldEditStrings.txt` 读出：

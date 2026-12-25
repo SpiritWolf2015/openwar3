@@ -42,9 +42,9 @@ handler，
 以及 [`src/render/unitAnims.ts`](../../src/render/unitAnims.ts)
 / `RtsController.applyFormAnims`
 里的两形态动画挑选。
-由 `tools/sim-nightelf-test.cjs`、
-`tools/sim-root-test.cjs`
-和 `tools/sim-ancient-anim-test.cjs`
+由 `tools/tests/sim-nightelf-test.cjs`、
+`tools/tests/sim-root-test.cjs`
+和 `tools/tests/sim-ancient-anim-test.cjs`
 （`pnpm sim:test`）核对。
 
 ## 1. Wisp 不搬运
@@ -941,6 +941,10 @@ Ancient of War，
 而非取消它，
 于是 Ancient 种下时
 从它停下的地方续上。
+
+反过来说，一株**种着的**、正在训练的 Ancient 不攻击（`busyAncient`）：
+玩家排一个 Wisp 来阻止 Tree 抢走野怪的最后一击
+（docs/creeps.md "用 Ancient of War 打野"）。
 
 **它的**卡**说它哪面朝上，**
 且那不是装饰。

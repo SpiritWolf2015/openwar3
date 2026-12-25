@@ -27,18 +27,35 @@ FDF（`SimpleInfoPanelCargoDetail`）只带名字和描述字符串；
 口袋网格是引擎自己的布局，与训练队列的槽位同理。
 它的形状是从议题上的参考截图读出来的：飞艇八个是 2×4。
 
-`Achd` "Cargo Hold Death" 不带美术，
-而决定谁随货舱一起完蛋的正是这一行：
-整个安装里恰好只有两个单位披着它
-—— Goblin Zeppelin `nzep` 和 air barge `uarb`
-（"Sch3,Achd,Aloa,Adro"）——
-所以一个死掉的运输单位带走它的货物（`kill`）。
-**没有**这一行的货舱只是打开：
-Orc Burrow（"Abds,Aspi,Abun,Abtl,Astd,Arbr"）
-和 Entangled Gold Mine 都没有 `Achd`，
-于是拆掉一个会把里面的成员活着放出来
-（`unloadBurrow`，落在建筑刚不再占用的 footprint 上），
-而不是把它们埋掉。
+## 一架被击落的运输单位
+
+`crashPassengers`，由 `kill` 调用。
+一个死掉的运输单位把它被击落之处的乘客放下来：
+
+- **每个都活着落地**，只要残骸周围货舱自己的 `Area1`（250）内有它能站的地面：
+  在那圆面上一个随机点（取自对局自己的流），否则最近的合适点。
+  它们散开，是因为 1.10 补丁说明里让它们 "spill out" 到更宽的一片区域。
+- **没有这样的地面它就死**（深水、树林、悬崖、地图边缘），
+  且什么都不留：无尸体、无爆散（`lostWithHold` → `explodedDeaths`）。
+  英雄也死，且照常可复活。
+- **`Achd` "Cargo Hold Death" 是眩晕，不是死亡。**
+  只有 Goblin Zeppelin `nzep` 和 air barge `uarb` 披着它，
+  且写明 `Dur1` 60 s、`HeroDur1` 30 s、
+  以及 `Chd1`/`Chd2` = 10、Movement 和 Attack Update Frequency：
+  Purge 自己那几列，其 Ubertip 说明它们做什么
+  （"by a factor of"，然后 "slowly regain"）。
+  于是一个幸存者只有十分之一的移动与攻击速度，
+  并在十步里每步拿回十分之一（`dizzy`、`SimBuff.regain`），
+  照旧在 `MinUnitSpeed` 之上。
+  buff 是 `[Bchd]`，"Dizziness"，头顶挂 `StasisTotemTarget`。
+  Achd 自己的 BuffID 列是空的，于是代码按 id 要那一行。
+  没什么能驱散它。
+- **一艘船不带 `Achd`**：它的乘客照同一条规则落地，头脑清醒。
+  这一解读是**我们的**；没找到关于在岸边触手可及处沉船的来源。
+
+一栋**建筑**的货舱（Orc Burrow、Entangled Gold Mine）只是打开：
+它的成员从它刚不再占用的 footprint 上走出来
+（`unloadBurrow`），无论那在哪里。
 
 ## 怎么玩
 
@@ -115,6 +132,14 @@ Orc Burrow（"Abds,Aspi,Abun,Abtl,Astd,Arbr"）
   但每个让单位老去的时钟仍在跑：
   中毒继续跳，而一个降到零的乘客死在舱内
   并离开名册（`kill`）。
+- **……但一个乘客从舱内什么都不做。**
+  它的回合在 `tickUnit` 里被跳过
+  （一个 `idle` 单位会索敌，于是一个弓箭手过去从飞艇里往外射），
+  `castLocked` 拒绝它的每条命令、脚本的也算，
+  它燃烧的光环也关掉。Burrow 的箭是 burrow 自己的武器。
+- **一个被网住的运输单位放不下人**（Web、Ensnare：`pinned`）。
+  点击被拒，已在进行的 Unload 等着。
+  把它打下来仍旧放得出人。
 
 ## 面板
 
@@ -128,6 +153,22 @@ Orc Burrow（"Abds,Aspi,Abun,Abtl,Astd,Arbr"）
 于是读起来是"这个占两个座位"而不是"有两个这个"。
 只要有人 aboard，面板就取代属性行，
 最后一个下去的那一刻属性行回来。
+
+## 单位上方
+
+- **货舱条**就在血条正下方，
+  是一个黑框、每个**被占的座位**一格金格
+  （`worldOverlays.ts`、`.unit-hpbar-garrison`），
+  于是一个 Mortar Team 点亮两格。
+  格子由该框内一条 2 px 的线分开，与原版一样，
+  绝不靠世界坐标上的空隙。
+- **受损起火。** 每个运输单位的行都在
+  `sprite,first` 及以上点名建筑火焰
+  （`Xfhs`/`Xfhm`/`Xfhl`），
+  而 `collectBuildingFire` 把它们放在任何
+  模型带那些点的 **MECHANICAL** 单位上：
+  运输单位、战舰、Siege Engines、Flying Machines。
+  一个没有那些点的模型（Clockwerk Goblins、Shredder）哪儿都不烧。
 
 ## 音效
 
@@ -149,7 +190,8 @@ Entangled Gold Mine 的 `[Aenc]` 不点名任何音效，
 
 ## 检查
 
-`tools/sim-transport-test.cjs`（在 `pnpm sim:test` 里）
+`tools/tests/sim-transport-test.cjs`（在 `pnpm sim:test` 里）
 钉住会合、仅闲置的招手、合法落点、
 点卸载及其半秒节拍、船在岸边登陆、
-乘客死于舱内，以及座位计数。
+乘客死于舱内、座位计数、
+乘客的静默、陆地与海上的坠毁，以及那张网。

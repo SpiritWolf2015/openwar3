@@ -2,7 +2,7 @@
 
 [English](../candy-war-ai.md) | 简体中文
 
-`src/ai/plus/candy/` —— 给暴雪自己的万圣节兵线地图
+`src/ai/plus/extreme-candy-war/` —— 给暴雪自己的万圣节兵线地图
 `Maps\FrozenThrone\Scenario\(10)ExtremeCandyWar2004.w3x`
 玩的英雄玩家。动它任何部分之前先读本文。
 
@@ -177,5 +177,5 @@ All 频道：若干次击杀后一句带糖果味的轻松话
 对点名敌方英雄的接战（静默加入）、
 "back!"（近时后退），以及分路声称。
 **它自己的话绝不能读起来像呼叫**
-—— `tools/ai-plus-candy-test.cjs` 把它们逐句过
+—— `tools/tests/ai-plus-candy-test.cjs` 把它们逐句过
 `readCandyCall`。

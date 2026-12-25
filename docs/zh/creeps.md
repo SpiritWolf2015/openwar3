@@ -13,9 +13,9 @@
 一个营地的行为是玩家测了二十年的
  handful 条**规则**，
 且每条都引在承载它的代码旁。
-检查是 `tools/sim-creep-sleep-test.cjs`、
-`tools/sim-creep-spells-test.cjs`
-和 `tools/sim-creep-behaviour-test.cjs`
+检查是 `tools/tests/sim-creep-sleep-test.cjs`、
+`tools/tests/sim-creep-spells-test.cjs`
+和 `tools/tests/sim-creep-behaviour-test.cjs`
 （`pnpm sim:test`），
 后两者由安装自己的单位与技能行构建。
 
@@ -53,6 +53,10 @@
   （6 级+ 抗性、7 级+ 智能、
   "creeps that are not in combat now ignore flying units"）、
   "500 or 200" 索敌注记和塔撤退行。
+- **Ark 的 "AoW creeping" 视频** —— Concealed Hill（RJqyO69cm_c）、Last Refuge（mn1Lfdy4HQY）、
+  Terenas Stand（KaJV2OnvsJ8）、Amazonia（iC2shWUy4Eg）、Echo Isles（GSyVOphFdMY）以及
+  Ancient of War 专集（Ncnkl6u4e7U），外加一段慢放的 Echo Isles 录像（KaPPmaWIpgs）。
+  他所说的、以及屏幕上营地逐帧所做的："用 Ancient of War 打野"一节。
 - **Hive 15660 ("Creep Camp")**
   —— 编辑器的 "Camp (200)" 设置；
   Hive 193280（Boris_Spider）
@@ -72,9 +76,12 @@
 | **6 级+** 取一个法术的 HERO 时长（"Hero magic resistance"）。 | 补丁 1.03 | spells.ts 的 `dur()` |
 | 一个休息中的营地**忽略一次普通 move 下的飞行单位**；停在头顶上、或 attack-move 的，是合法猎物。 | 补丁 1.10；Wowpedia | `bestCreepTarget(idle)` |
 | 一个**下毒者**（Envenomed Weapons / Slow Poison / Poison Sting）在每个受害者染上它的毒之后、在阶梯之前转向最近的未中毒身体——在其战斗范围内**一切**和无论站在哪正在打它营地的一切（对任一营地伙伴的攻击、或营地伙伴的目标）中取，仅以距其岗位 `MaxGuardDistance` 为界。一个它已下过毒的身体的还火不把它拉回去。 | Wowpedia；176（"all your units"）；维护者 | `unpoisonedTarget`、`fightsCamp`、tickCreep、`provoke` |
+| **一株站起来了的 Ancient**（拔根完成、过渡结束）是"在打营地"之上一档，无论它有没有出手，且会令营地丢开正 focus 的目标；种着的、或还在拔根的，是营地跑过去不管的建筑。 | Ark 的 AoW 指南，议题 #480 | `uprootedAncient`、`CREEP_ANCIENT_TIER`、`creepHoldsFocus`、`creepTargetOver` |
+| 一个野怪不会为**威胁不到任何人的东西**（一栋没在打营地的建筑、一个工人）放弃一次**追击**：只会为另一个威胁放弃。而一栋不会走的建筑，只有当野怪在它的**触及范围内**才算"在打营地"，不是仅仅被瞄准了就算。 | Ark 的 AoW 指南，议题 #480 | `worthTheChase`、`attackingCreeps` |
 | 一个在**塔**上的野怪在自身生命 **60 %** 以下脱离、且走回家时不还火。 | Wowpedia | `CREEP_TOWER_FLEE_HP`、tickCreep、`provoke` |
 | **Ensnare** 落在战斗开始后**进入**其 500 的非英雄上；原本已在里面的豁免，营地已网过一次的也豁免。它是一个 TARGET 法术（`[Aens]`/`[ACen]` 不带 `Orderon`），于是野怪施法者按它、并在其目标挑选里问规则（`CasterView.refuses`）。一条关于营地如何**选择**的规则——一条直接指令从不被它拒绝。 | 176；func 行 | `SimUnit.ensnareSeen`、`trackEnsnareSeen`、`noteEnsnared`、`creepNetRefused` |
-| **Lightning Shield** 要穿戴者**碰到**另外两个（`Area1` 160 内三个、边对边、且一栋**建筑**算——Ancient of War）。**Purge** 偏爱召唤物。**Hurl Boulder** 偏爱英雄。**Slam** 要三个。 | 176；warcraft-gym | casting.ts 的 `CAST_RULES` |
+| **Lightning Shield** 要穿戴者**碰到**另外两个（`Area1` 160 内三个、边对边、且一栋**建筑**算——Ancient of War）。**Hurl Boulder** 偏爱英雄。**Slam** 要三个。 | 176；warcraft-gym | casting.ts 的 `CAST_RULES` |
+| **Purge** 落在**在打营地**的谁身上、召唤物优先：一个没攻击就被挪进来的 Water Elemental 会让位给"你的其他单位之一"。它绝不落在穿着营地自己 Lightning Shield 的身体上（那会把盾剥掉），且盾在它**之前**被问，无论卡片顺序如何：一支箭、一面盾、没有 Purge。 | 176；Ark 的 AoW 指南（Amazonia，wizard 的蓝条；Terenas Stand） | `creepPurgeRefused`、casting.ts 的 `first` |
 | **Lightning Shield 野怪技巧**：Renegade Wizard 从不给一个**自己一方**站在旁边的单位上盾、含它自己——盾会烧他们。所以必须"从远处攻击"（纯近战要"finesse"：攻击者碰到 wizard），随后把带盾单位走进营地。一个盾的击杀属于**拥有**盾的一方——wizard 的不给经验或赏金、玩家的 Shaman 的给——且**施法者死后仍如此**。 | 176；维护者 | casting.ts 的 `touching`/`spares`、`burnsOwn`；world.ts 的 `shieldCasters`/`killerUnit` |
 | **Frost Armor / Inner Fire / Bloodlust**（任何非治疗的友方自动施法）落在**战斗中**的盟友上——先被攻击的那个、然后一个正在挥击的——且**只要还有别人就绝不落在施法者身上**：一个 Ogre Magi 给 Ogres 上 buff、作为最后一个站着的才拿自己的 Bloodlust。一个已穿上的 buff 不算活，于是第二次施法找到第二具身体。 | warcraft-gym；维护者对真实客户端 | `autocastTarget`、`fightSides`、`autocastWants` |
 | 一个**藏着**的野怪在其营地被攻击时起身——meld 是埋伏，它把单位停在上面的 Hold Position 也是。 | Liquipedia（Hide）；维护者 | `unhideCreep`、tickCreep、`alertCamp`、`provoke`、`tickAutoMeld` |
@@ -82,11 +89,13 @@
 | **Slow**（Kobold Geomancer 的 `ACsw`）在任何更近者之前落在营地的 **FIGHT** 上：施法者自己正在挥击的身体（走进来或对营地开火那个）、然后战斗里别的任何人、绝不落在一个已被减速的。被减速的身体随后是营地要猎的、直到 Slow 退去——"打营地"之上那一档、且它打破一个保持的 focus。 | 维护者，议题 #176 | `autocastTarget`（`campFight`）、`autocastWants`、`slowedByCreeps`、`CREEP_SLOWED_TIER` |
 | 一个野怪（和一个电脑）的自动施法**全被 ARMED**——一次一个的规则是玩家的按钮。Geomancer 跑 Slow **和** Abolish Magic；两者从不被当作刻意施法按下。Abolish Magic 只在**带时钟**的 buff 里找活：一个光环的刷新时钟不算，于是一个面对 Paladin 的营地会驱散半秒后就回来的 Devotion Aura、直到蓝没了。 | Hive 193280 post 20；议题 #176 | `SimWorld.armAutocast`、`AiCaster.armAutocasts`、`clockedBuff`、`worthDispelling` |
 | 一个野怪**只在它营地在打时施法**；Heal 是它休息时跑的唯一自动施法。一个施法中的野怪算在打。 | （正是一个营地不 Cyclone 路人的全部理由） | `creepInFight`、`creepAggroed`、`tickAutocast`、`CreepView.engaged` |
+| **一个玩家的闲置单位**任营地自处、直到营地打起来；一个**脚本设为与野怪为敌的城镇**（Neutral Passive，关掉 `ALLIANCE_PASSIVE`）不等：它的塔和守卫对触及内任何没睡着的野怪开火。 | 在原版上玩 Founders of the North 1.24 | `leavesCampBe` |
 | **Sleep**、call for help、牵引与返回、放置与商店通知。 | MiscGame/MiscData；creep basics | `tickCreep`、`alertCamp`、`notifyCreepsOf*` —— 见代码 |
 | 一个野怪只在其**营地安静**时才打盹：没有营地伙伴在攻击或施法（对任何敌人、不只是它自己能打的）、没有敌对者的攻击落在这个营地上、且没有成员在 `CREEP_SLEEP_CALM`（3 s）内被击中。一场战斗已结束的营地在那之后仍立刻睡。3 s 是我们的（维护者的）——没有文件陈述一个入睡延迟。 | 维护者 | `CREEP_SLEEP_CALM`、`campQuiet`、`SimUnit.struckAt`、tickCreep |
+| **一次 attack-move 会放过一座睡着的营地**：玩家的军队既不选一个睡着的、也不吵醒营地，而对野怪本身下的一次攻击指令两者都做。一个电脑的座位除外，因为两个 AI 都用 attack-move 打野。 | 维护者（bug 报告） | `leftSleeping`、`attackMoveTarget`、`tickAttackMove` |
 | **什么是一个 CAMP**：岗位按地图**摆放**时彼此在 **26 个寻路格（832）**内链起来的野怪——`CreepCampPathingCellDistance`，不是 `CreepCallForHelp` 的 600。在 Test Area.w3x 上真实客户端把 826 外的一个 Gnoll 营地拉进与 Forest Troll 营地的战斗（每只 Gnoll 距被击的 troll 827–1002；夜里录的，但这条链是关于岗位、不是时钟的事实）。小地图的营地标记是不同的分组：同一客户端把两个营地分别标出。 | `Units\MiscData.txt`；真实 1.30.4 客户端（开发者的录像，2026-12-18） | `CREEP_CAMP_LINK`、`sameCamp`、`SimUnit.campPostX/Y` |
 | **一个营地像一 units 一样行动**：战斗里每个野怪为它的营地说话——对绕自己岗位的野怪是 originator、对**叫它**的岗位周围的野怪是 helper（于是 call 仍从不跳，议题 #55）。一个丢了目标的野怪滚到其战斗范围内下一个、而非收兵。 | Battle.net creep basics | `campFightAnchor`、`joinCampFight`、`SimUnit.campCallX/Y`、`reacquireOrStop` |
-| **一个玩家的营地也 call for help**（`CallForHelp` 600，与野怪的 `CreepCallForHelp` 并排）：对玩家拥有的单位**或建筑**的一击，把该所有者在它 600 内闲置、武装、非工人的单位派向攻击者，作为一场它们自己挑的战斗被牵引。这正是 RPG 的 Player 12 "野怪"是何物——WarChasers 的 Gnoll Huts 生成 Player 12 Murlocs，而一个从其 400 外射小屋的英雄过去被晾着。不是受害者的盟友；不是一个在 Hold 或已在打的单位。 | MiscGame；Hive 119830 | `callForHelp`、`provoke`；`tools/sim-call-for-help-test.cjs` |
+| **一个玩家的营地也 call for help**（`CallForHelp` 600，与野怪的 `CreepCallForHelp` 并排）：对玩家拥有的单位**或建筑**的一击，把该所有者在它 600 内闲置、武装、非工人的单位派向攻击者，作为一场它们自己挑的战斗被牵引。这正是 RPG 的 Player 12 "野怪"是何物——WarChasers 的 Gnoll Huts 生成 Player 12 Murlocs，而一个从其 400 外射小屋的英雄过去被晾着。不是受害者的盟友；不是一个在 Hold 或已在打的单位。 | MiscGame；Hive 119830 | `callForHelp`、`provoke`；`tools/tests/sim-call-for-help-test.cjs` |
 | 过 `GuardDistance` 后，只有在其自己 600 **内**战斗的营地伙伴才按住一个野怪的牵引；在那之外每个野怪用 MiscGame 自己的时钟。 | MiscGame `GuardDistance`/`GuardReturnTime` | `tickCreep` 里的牵引 |
 | 一张地图可以**关掉野怪睡眠**：`EnableCreepSleepBJ(false)` 是 Neutral Hostile 上的 `PLAYER_STATE_NO_CREEP_SLEEP`（25），随后 BJ 自己的 `WakePlayerUnits`。该状态只阻止一个野怪**打盹**；叫醒睡者是 BJ 的活。一个 `UnitAddSleepPerm` 睡者豁免。 | Blizzard.j；common.j | `SimWorld.setNoCreepSleep`、tickCreep、`jassHooks.ts` 的 state-25 臂 |
 | 一个能 **Hide 的野怪从不睡**：夜里它改为 meld 并保持警戒，而任何进入其仇恨范围的东西触发埋伏——出隐、扑向目标、以及一声叫醒整个营地的喊。 | 维护者 | `hidesAtNight`、`creepMelded`、`creepAmbush`、tickCreep |
@@ -100,8 +109,8 @@
 以及 "Murloc Nightcrawler 在其营地打架时冻住"
 —— 是四个 bug，
 各自先无头复现
-（`tools/sim-creep-behaviour-test.cjs`、
-`tools/sim-creep-spells-test.cjs` 钉住）：
+（`tools/tests/sim-creep-behaviour-test.cjs`、
+`tools/tests/sim-creep-spells-test.cjs` 钉住）：
 
 1. **只有 originator 锚定营地。**
    `campFightTarget` 跳过每个 helper
@@ -589,6 +598,40 @@ warcraft-gym 和 Grubby 的视频说同样的话）。
 被技巧过的 Footman 重新是威胁，
 但营地在它移上去的那个 Footman 上、
 并留在那儿。
+
+## 用 Ancient of War 打野（议题 #480）
+
+暗夜精灵的开局：一株 Ancient of War 立在营地旁、一个 Archer 去拉怪、一个 Wisp 凑够三个给
+Lightning Shield。它之所以成立全靠营地怎么挑目标，所以是对阶梯的一次好检验。
+录像所示、以及我们改成了什么：
+
+* **种着的 Ancient 被跑过去不管。** Archer 射一下跑回家；营地跟着她，近战沿着 Ancient、
+  远程野怪进了它的触及范围。"The reason why they moved up… is because that AOW is not lifted.
+  If that AOW is lifted and had an attack that I could control, it basically meant that the
+  trappers would focus the AOW"（Last Refuge 0:47）。我们的为它停了两次：一株种着的 Ancient
+  看着 500、触及 128，于是**被瞄准**营地就算在打它；而一个 Archer 已经离开的营地会改拿
+  触及内任何一栋建筑。
+* **它在拔根结束那一刻转向 Ancient**，不是开始那一刻：Concealed Hill、Last Refuge 和
+  Ancient of War 专集里，2.5 s 跑完后的半秒内、Ancient 还没打到任何人时就转了。
+  那正是指南要在"那一下攻击出手时"按 Uproot 的原因。一株处于两态之间的 Ancient
+  两边都不出手（`changingRoots`）：我们的让它保留种着时被瞄准的目标、并在路过时砸了
+  Ogre 一下，于是营地停了下来。
+* **一株事先拔好、 idle 站着**的，在第一支箭时就被盯上，而它旁边的 Archer 被晾着
+  （Terenas Stand、Amazonia、KaPPmaWIpgs）。我们的去追 Archer，因为一株闲置的 Ancient
+  只是一栋建筑。
+* **它留得住它们。** 整场战斗 Archers 都从它后面射过去，受伤的野怪死在它身上：
+  60 % 撤退是从塔来的，不是从它来的。
+* 录像里有一处例外（Echo Isles 的雇佣兵营地）：两只野怪跟着 Archer 跑过了一株已经在打的
+  Ancient。那营地有个 Geomancer，而一个被它 **SLOW** 过的身体在这里高一档（议题 #176）。
+  视频里看不清 Slow 本身，所以把这当作我们的解读。
+* **一株在训练中的种着的 Ancient 不攻击**："they might start building a wisp so that the tree
+  of life can't attack anymore"（Ncnkl6u4e7U 5:01），为的是把最后一击留给英雄，
+  因为一栋建筑的击杀不给经验（`busyAncient`；另一半在 `awardKillXp`）。
+
+**金矿是更硬的营地**，因为射程而非阶梯。从 130 张库存 TFT 地图上读出：矿 700 内的野怪
+97 % 摆成 Normal（它们在自己武器的 500 处醒来，并回应 600 内放下的一座地基），
+其余所有野怪 94 % 是 Camp（200，对施工充耳不闻）。于是一株 Ancient 能在一个普通营地旁
+安安静静地立起来、再走到离它 200 内，而这两件事在矿上都行不通。
 
 ## 那张网：一个法术、四个模型、三种尺寸
 

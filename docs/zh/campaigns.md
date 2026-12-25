@@ -200,7 +200,7 @@ WC3 把战役进度存在 PROFILE 里（"Each profile will hold information for 
 屏幕据以构建的两个列表是 `openCampaigns` 和 `openRows`（`src/data/campaignProgress.ts`）；
 **因此行索引是 SCREEN 上的一个位置，不是 `campaigns` 或 `campaignRows` 里的位置**，所以每行自带
 它所代表的东西（`CampaignRow.mission`，过场为 −1），而不是从列表里反数出来。
-`tools/campaign-progress-test.cjs` 用一个桩档案存储把解锁链和逐渐变长的章节列表都钉住。
+`tools/tests/campaign-progress-test.cjs` 用一个桩档案存储把解锁链和逐渐变长的章节列表都钉住。
 
 战役自己的过场不是章节，也不像章节那样被门槛挡住：Intro 和 Open 从前面把战役括起来，第一次访问
 就列出（你可以在玩第一章之前看 "The Awakening"，也可以不看），而 End 是它最后一句，最后一章完成
@@ -222,7 +222,7 @@ WC3 把战役进度存在 PROFILE 里（"Each profile will hold information for 
 SRT；`src/ui/moviePlayer.ts` 把帧交给浏览器自己的 VP9 解码器（WebCodecs `VideoDecoder`），在
 SOUNDTRACK 的时钟走到它时把每帧画到 canvas 上（mp3 是主时钟，和电影的声音一样），并把字幕放进
 游戏自己的 `UI\FrameDef\Glue\MovieScreen.fdf` 的 "Caption" frame。什么都没有随包发布。
-`tools/video-avi-test.cjs` 用安装里的 IntroX 钉住容器和字幕。
+`tools/tests/video-avi-test.cjs` 用安装里的 IntroX 钉住容器和字幕。
 
 - **主动要求的软件解码。** Chrome 的默认路径把片子交给 GPU 的 VP9 解码器，在 libvpx 能从头播到尾
   的机器上它约 25 帧后放弃（"EncodingError: Decoding error."）；`hardwareAcceleration:
@@ -339,7 +339,7 @@ Rise of the Naga 用这种方式播种它 2698 个可破坏物里的 17 个（�
    用 null 身体播种让每座门都可下令但不可*点击*，因为 picking 走的是 Entry 列表，而 Entry 正是
    身体买来的东西。它按帧重试，与脚本生成的单位用的是同一种晚挂。
 
-`pnpm sim:test` 钉住这些规则（`tools/sim-destructible-test.cjs`）。
+`pnpm sim:test` 钉住这些规则（`tools/tests/sim-destructible-test.cjs`）。
 
 ## 一章不是遭遇战
 
@@ -494,7 +494,7 @@ crew。地洞仍然只装工人；运输船装任何不是建筑、不是飞行�
 
 `EVENT_UNIT_LOADED`（88，以及它的玩家孪生 51）由 sim 抛出，在 PASSENGER 上匹配 —— 地图自己的
 注册定下了这点，因为它注册在 Illidan 上而不是船上 —— 并回答 `GetLoadedUnit` /
-`GetTransportUnit`。`pnpm sim:test` 钉住整条路径（`tools/sim-transport-test.cjs`）。
+`GetTransportUnit`。`pnpm sim:test` 钉住整条路径（`tools/tests/sim-transport-test.cjs`）。
 
 ## 一只没有 "Attack" 的 creep 在挥它的 War Stomp
 
@@ -654,7 +654,7 @@ and 'Last Restored Unit' will have the value 'No Unit'"（`UI\TriggerStrings.txt
 `RestoreUnit` 是一次 create，状态盖在它上面，走普通的门
 （`RtsController.restoreScriptUnit` → `createScriptUnit`），所以一个被恢复的 Arthas 从存在的那一刻
 起就是他那个类型的普通单位，下游没有任何东西需要知道他从哪来。
-`tools/sim-game-cache-test.cjs` 钉住上表的每一行。
+`tools/tests/sim-game-cache-test.cjs` 钉住上表的每一行。
 
 ## 失败：Restart，以及被抬回去的难度
 
@@ -756,7 +756,7 @@ default"，在 `CustomVictoryOkBJ` 和 `CustomDefeatQuitBJ` 里都有）。没�
 普通 Campaign 屏幕上、在战役选中的背景上打开章节列表；Back 回到 Custom Campaign 屏幕，一章
 调用 `ForceCampaignSelectScreen` 时也回去。在自定义章节里做的存档按战役键（`w3n:<文件名>`）
 重新打开它的 `.w3n`。安装门在同一张地图列表里以该前缀列出 `Campaigns\*.w3n`，`mountInstall`
-把它们分出来。`tools/campaign-custom-test.cjs` 用手写的 w3f 钉住读取器，并在 `OPENWAR3_W3N`
+把它们分出来。`tools/tests/campaign-custom-test.cjs` 用手写的 w3f 钉住读取器，并在 `OPENWAR3_W3N`
 （或 1.29.2 版本归档）存在时用真实的 `DemoCampaign.w3n` 钉住。
 
 ## 还没做完

@@ -967,7 +967,7 @@ code 在 `KNOWN_ABILITIES` 里的技能生成
 这正是 Knight 最初从 Barracks 出来
 没有 Sundering Blades、
 而每个数据检查都通过的原因。
-`tools/patch-effects-test.cjs`
+`tools/tests/patch-effects-test.cjs`
 对每个要紧的 code 断言这点。
 
 | code | 行 | 状态 |

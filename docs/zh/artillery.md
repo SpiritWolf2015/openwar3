@@ -187,39 +187,31 @@ Liquipedia 说 75 %；游戏数据赢。
 一次 miss 把自己的份额拿到 0，
 于是一个 100 % Curse 会让攻城武器无害。
 
-第三种 miss 是**高地**
-（议题 #291，`src/sim/world.ts` 的
-`shootsUphill`）：
-`Units\MiscData.txt` 的
-`ChanceToMiss` = **0.25**，
-"missile chance to miss if target is moving or on high ground"。
-条件是官方 basics 页的
-（[combat.shtml](https://classic.battle.net/war3/basics/combat.shtml)，
-"High Ground"）：
-"Ranged units (Missile) will miss a lot
-(25% chance to miss) when trying to shoot up to higher ground …
-charge up the hill to the same level as the enemy."
-所以它是一个 **CLIFF LEVEL**
-（迷雾与 `meleeApart` 所用的采样器
-—— 起伏地面不是高地；
-多于半级，于是一道坡就是一级）、
-任何**远程**武器，
-且建筑在两端都不豁免
-（同一段讲的就是坡顶的塔）。
-任一端是飞行单位则豁免
-—— 那一条是**我们的**：
-我们够得到的任何来源都没陈述它。
-对一发炮弹，被测的是所瞄准的**地面**，
-于是往悬崖上 Attack Ground 也会打偏，
-且像每次 splash miss 一样仍以半数炸开。
+**高地**不是它 miss 的方式之一
+（`src/sim/world.ts` 的 `shootsUphill`；
+议题 #291）。
+往上一层悬崖射出的导弹
+有 `ChanceToMiss` = **0.25** 的概率打偏，
+但 Mortar Team、Demolisher、
+Glaive Thrower、Meat Wagon 和 Cannon Tower
+在 FunnyWarcraft3 的 "Everything about Misses"
+（3:37、3:58）里各自被标注为往悬崖上 "no miss"，
+而 Guard、Watch、Arcane、
+Spirit 和 Nerubian Towers
+以及 Ancient Protector（`msplash`，不是攻城）会打偏。
 
-每次 miss —— 闪避、Curse、悬崖
-—— 都在被射的东西上方浮起游戏红色的 "miss"
+每次 miss
+—— 闪避、Curse、悬崖、从挥击下跑掉的目标
+—— 都在**打偏的那个单位**上方、
+在它的射击离手那一帧
+浮起游戏红色的 "miss"
 （`GlobalStrings.fdf` 的 `MISS`，
 由 `UI\MiscData.txt` 的 `MissText*` 行与
 `MissTextHeight` 定样式）：
 `CombatText` 的 `miss` 类，
 其文字由客户端填。
+一发炮弹的例外在时间上、不在位置上：
+它的那次掷骰属于爆炸。
 
 ## Artillery (Line)
 
@@ -411,12 +403,12 @@ JASS：`IssuePointOrder(u, "attackground", x, y)`
 
 ## 测试
 
-`tools/sim-artillery-test.cjs` 钉住弧
+`tools/tests/sim-artillery-test.cjs` 钉住弧
 （法术导弹的也钉）、抛出的场、友军伤害、
 `enemy` 例外、一次打偏炮弹的爆炸、溅碎、
 闪避、Attack Ground（对着点、
 从射程外、对着树）以及死区。
 
-`tools/sim-bounce-test.cjs` 钉住弹跳：
+`tools/tests/sim-bounce-test.cjs` 钉住弹跳：
 计数、减半、`ratc`、触及、
 阵营和 2.0.3 的过滤器。

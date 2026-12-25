@@ -380,7 +380,7 @@ Angel Arena Allstars
 在一局里实时切换、交错：
 前两个 **5.07 → 4.00 ms 一步（−21%）**，
 商店 pass 在那之上。
-`tools/sim-scan-shortcuts-test.cjs`
+`tools/tests/sim-scan-shortcuts-test.cjs`
 让一次 raid 跨 36 个营地
 在捷径开与关下跑、
 要求每步相同世界；
@@ -671,7 +671,7 @@ gauge `aiOrderDrain`、
 于是一个网格没交出的伙伴
 在旧循环本会到达它的那一刻
 可证是清的。
-`tools/sim-collision-grid-test.cjs`
+`tools/tests/sim-collision-grid-test.cjs`
 在穿越人群和单个密集堆上、
 逐步逐位置与朝向、
 对着 `CollisionGrid.enabled = false`

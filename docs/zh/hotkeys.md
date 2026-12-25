@@ -148,7 +148,7 @@ HUD 在对局中还吞掉每个 Ctrl + 字母：
 一次笼统的合并会让它改写一列伤害。
 它可以重绑、改措辞；
 它不可以改游戏，
-而 [`tools/custom-keys-test.cjs`](../../tools/custom-keys-test.cjs)
+而 [`tools/tests/custom-keys-test.cjs`](../../tools/tests/custom-keys-test.cjs)
 钉住这点。
 
 ### 合并在哪
@@ -361,7 +361,7 @@ warcraft3-hotkey-editor）。
   无论哪种，文本都变成下一局所读的文件
   （`saveCustomKeys` → `setCustomKeys`）。
 
-`tools/custom-keys-editor-test.cjs`
+`tools/tests/custom-keys-editor-test.cjs`
 钉住就地写入方、重新镀金和目录。
 
 ## 在按钮上显示键

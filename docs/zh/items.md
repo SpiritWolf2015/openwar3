@@ -41,8 +41,8 @@ Scroll of Regeneration、
 [`src/data/abilities.ts`](../../src/data/abilities.ts)
 里的 `KNOWN_ABILITIES` +
 `ALIAS_TARGETS`。
-由 `tools/sim-item-test.cjs`
-和 `tools/sim-item-regen-test.cjs`
+由 `tools/tests/sim-item-test.cjs`
+和 `tools/tests/sim-item-regen-test.cjs`
 （`pnpm sim:test`）核对。
 
 相关：攻击修饰物品见
@@ -454,6 +454,11 @@ audit 称它 "a dead row kept for custom maps"，
 而没东西列它的原因
 是**物品**才是把它发出去的东西。
 
+属性物品是两个 code、不是一个：`AIab`，以及 `Aamk` —— Attribute Bonus，
+那个英雄技能，同样三列 —— 地图可以把它放到一件物品上
+（Test of Balance 的 Helm of Valor 和 Blood Key）。
+一件属性不生效的物品，通常就是一个在 `itemBonuses` 里没有 `case` 的 base code。
+
 一条要留的规则：
 **物品不与自身叠一个被动。**
 `itemAbility`
@@ -667,7 +672,7 @@ Stand 播一次、
 Aerial Shackles 模型，
 逐键合并否则会把它
 放到每个被撒粉的单位上。
-`tools/sim-reveal-test.cjs`
+`tools/tests/sim-reveal-test.cjs`
 钉住以上全部。
 
 ## 唯一不是瞬时的物品
@@ -1035,7 +1040,7 @@ Almost 100% of the time, it's False"*
 既不等待、
 也不让它的组等待。
 
-由 `tools/sim-item-cooldown-test.cjs`
+由 `tools/tests/sim-item-cooldown-test.cjs`
 钉住，
 它也钉住命名这一节的例子：
 Potion of Invulnerability 和
@@ -1245,6 +1250,22 @@ call SetItemDroppableBJ( udg_Ledger, false )     // Ledger Is Picked Up
 因为它的物品栏
 是原件物品按 id 的一幅画。
 
+## 单位身上的属性技能
+
+一件物品的属性技能，在**单位**持有它时同样生效，
+因为那正是物品安放它的地方。地图在一个单位的 `abilList` 里列一个
+（Test of Balance 的 Felguards 被一个 -0.4 的 `AIas` 减速），
+或用脚本加上；该地图 1.57 把一层可堆叠物品的每份额外充能
+给成一个，数字写进英雄自己的行（`TobStackRecalc`）。
+`SimWorld.itemBonuses` 先加单位自己的
+（`UNIT_STAT_CODES`，按它持有的等级、由 `abilityDefOf` 读出），
+再加背包里的，都过同一个 `addStatRow`。
+有意留外的：`AIdd` —— 在单位身上它是 Elune's Grace、由它自己读，
+以及**法球**携带的伤害，那一族库存单位是作为自己的攻击持有的。
+它们在 `KNOWN_ABILITIES` 里，好让单位生来就带一个，
+且不画按钮（标记为物品类）。未复现：那个加 `AIml`、改等级、
+再移除它以永久抬高单位生命的旧技巧。
+
 ## 可堆叠物品（1.31）
 
 一件**被买到**的物品
@@ -1303,7 +1324,15 @@ Sell 先于 pickup 是**我们的**。
 `Target`/`TargetPreviousCharges`，
 而一次被吸收的拾取
 答 `BlzGetAbsorbingItem`。
-响应的意义是 common.j 自己的
+那次拾取的 `GetManipulatedItem` 是**那一堆**、
+带着它新的总数，而不是那个已不存在的到来者：
+Test of Balance 的 `Item_Stack` 是一个拾取触发器，
+把 `n * GetItemCharges(GetManipulatedItem())`
+写进物品自己的技能行，
+于是给它到来者时它写到了空处、
+而第二份什么也没加（由该地图推断；
+没有文件陈述它）。
+其余响应的意义是 common.j 自己的
 （2.0.4）；
 哪一堆先被填
 与拾取/堆叠事件的顺序
@@ -1560,6 +1589,13 @@ Dragonhawk Rider 的 `Aclf` code）
 于是一座被云的塔
 照样施法、训练和研究
 （`Aclf` handler）。
+四列全都被读，Cloud、Silence 和 Drunken Haze 一视同仁
+（`silenceStates`，sim/spells.ts）：
+一张地图的 Cloud 单凭它的数字就是另一个法术。
+Test of Balance 的 Smoke Bomb（`A0NW`）清掉 DataA、
+设 miss 概率 1 和一个 -0.4 的移动修正。
+注意符号：**负**修正在 Cloud 行上是减速，
+**正**修正在 Drunken Haze 行上是减速。
 
 ## 参见
 

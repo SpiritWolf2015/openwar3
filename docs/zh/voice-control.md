@@ -25,7 +25,7 @@ Warcraft III 里没有任何东西在听，
 | [`src/voice/whisperModels.ts`](../../src/voice/whisperModels.ts) | 两个模型（Fast / Accurate）、其大小、worker 消息 |
 | [`src/voice/whisperWorker.ts`](../../src/voice/whisperWorker.ts) | transformers.js + onnxruntime-web，在 worker 里：加载、进度、带 prompt 转写 |
 | [`src/voice/model.ts`](../../src/voice/model.ts) | 页面那一侧：是否已安装（Cache Storage）、带进度条下载、转写 |
-| [`src/voice/parser.ts`](../../src/voice/parser.ts) | 文本 → intents。纯函数；由 `tools/voice-parser-test.cjs` 钉住 |
+| [`src/voice/parser.ts`](../../src/voice/parser.ts) | 文本 → intents。纯函数；由 `tools/tests/voice-parser-test.cjs` 钉住 |
 | [`src/voice/control.ts`](../../src/voice/control.ts) | 按键通话、麦克风、一次话语的一生；`applyVoiceOptions` |
 | [`src/voice/menu.ts`](../../src/voice/menu.ts) | 菜单的宿主：读屏幕（见下） |
 | [`src/game/voiceActions.ts`](../../src/game/voiceActions.ts) | intents → 对局自己的点击/热键路径；目标解析；法术辅助 |

@@ -112,6 +112,34 @@ JASS 句柄是一个数字，
 枯竭的矿、倒下的树、打开的门、
 地面物品、尸体、在途弹体、
 脚本给单位改的外观和特效都以同样方式放回。
+脚本放在**这个屏幕**上、别处谁也不记得的那些也一样，
+因为它的 `main()` 不会被再跑一遍：
+天空、水面、小地图自己的画面（`BlzChangeMinimapTerrainTex`）、
+它的镜头（`ScriptCamera.snapshot`）、它的混音与音乐、
+正在说的那句台词、doodad 动画、
+它移除、隐藏或设为无敌的可破坏物（`destFlags`），
+以及每一个开关（`ScriptSwitches`：选择、遮挡、控制台、
+小地图的按钮……）。
+**这类一个新的 native 需要 `captureScene` / `applyScene` 里的一行**，
+否则读档后显示的是地图的默认值。
+
+同样这些行也服务于一次 replay 的 keyframe
+—— 就地盖在本局较晚的一刻之上 ——
+所以每一行还必须能说**什么都没有**：
+存档没有的那个外观要被拿掉、而不是留着不动。
+不能撤销的（被移除的可破坏物、被改的地形）
+由 `inPlaceRefusal` 拒绝，回放改为把对局重新铺一遍。
+
+地图自己的 UI **FRAME**（`compat/frames.ts`）是图的第四个根，`frames`：
+它们正是脚本句柄所指的对象，
+于是与脚本一起按 identity 写下，
+由 `restoreFrames` 挂回模型。
+
+一份存档保留它所玩的那个 balance patch；
+`exitToMenu` 把玩家的放回去。
+一份读不进来的存档会说明原因，
+在菜单上或消息区里（`loadOrExplain`，main.ts）。
+
 文本标签、任务、排行榜、multiboard、
 计时器对话框和对话框什么都不需要：
 场景每帧从恢复的运行时重画它们。
@@ -172,7 +200,7 @@ Continue 仍接着走），以及它的平衡补丁。
 
 无头，在 `pnpm sim:test` 里：
 
-- `tools/save-jass-test.cjs` —— 一个停在线程可等待的
+- `tools/tests/save-jass-test.cjs` —— 一个停在线程可等待的
   每种地方的脚本（带局部变量和局部数组的嵌套调用、
   循环中途、在一个左操作数已取值的表达式所调函数内、
   `if`/`else` 体、计时器处理器、
@@ -181,16 +209,16 @@ Continue 仍接着走），以及它的平衡补丁。
   经真实 JSON 在六个时刻保存并载入一个全新 VM：
   其整个运行时在之后十秒的每一步都等于保存那个，
   说同样的话，且移动了一个唤醒时刻的存档会被抓到。
-- `tools/save-ai-script-test.cjs` —— 一个战役电脑
+- `tools/tests/save-ai-script-test.cjs` —— 一个战役电脑
   （Human02 的 `h02_red.ai`，跑在 common.ai 上，
   其自杀波睡在 `PrepSuicideOnPlayer` 里）
   在四个时刻保存并重新入座：
   同样的 119 条指令、同样的状态，到十分钟。
-- `tools/save-sim-test.cjs` —— 两个小队交战，
+- `tools/tests/save-sim-test.cjs` —— 两个小队交战，
   在四个时刻存进一个空世界：
   回放状态哈希和整个编码世界到结尾每一步一致；
   一个被拨动的血量会被抓到。
-- `tools/save-file-test.cjs` —— 容器、
+- `tools/tests/save-file-test.cjs` —— 容器、
   只读头、版本检查，以及存储的规则
   （名字是一个文件、绝不是路径；写在旁边再移过去）。
 

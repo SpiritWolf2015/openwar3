@@ -52,7 +52,8 @@ Electron 44 停止发布 `win32-ia32` 二进制
 
 `packaging/windows-installer.nsh` 是 `include` 进
 electron-builder 的 assisted installer 的。
-它只加了一个欢迎页和一道卸载器守卫，别无其他：
+它加了欢迎页、无头测试工具的启动器（下）和一道卸载器守卫，
+别无其他：
 目录页是 electron-builder 自己的，
 预填 `Program Files\OpenWar3`（重装时是上次安装的文件夹），
 且安装器从不询问 Warcraft III 是否在那儿。
@@ -64,15 +65,44 @@ electron-builder 的 assisted installer 的。
 而换来的东西应用自己本来就会做：
 游戏在**首次启动**时被找到或被选中（下一节），
 所以安装器没必要知道它在哪。
-欢迎页仍点名版本（`OW3_REQUIRED_VERSION`，
-`pnpm app:test` 会拿它对照 `electron/install.mjs`
-和 `src/vfs/version.ts` 检查）。
+欢迎页点名推荐安装和受支持的构建
+（`OW3_RECOMMENDED_VERSION`、`OW3_SUPPORTED_BUILDS`，
+`pnpm app:test` 会拿它们对照 `src/vfs/version.ts` 检查）。
 
 `perMachine` 是开着的：这次改动之前的安装是机器级的，
 一次更新得在它所在处找到它
 （electron-builder 从 HKLM 读 `InstallLocation`），
 这也意味着一个旧的 `<Warcraft III>\OpenWar3\` 安装
 会就地继续更新。
+
+### 无头测试工具的启动器
+
+64 位安装还在 `OpenWar3.exe` 旁得到一个
+**OpenWar3 Headless Tests.exe**（docs/headless-tests.md）。
+它是该工具在 Windows 上唯一的门：
+按开发者的选择没有 Start Menu 项、也没有桌面快捷方式。
+它是第二个、极小的 NSIS 程序
+（`packaging/headless-tests-launcher.nsi`，
+一个静默的"安装器"、其唯一 section 是
+`Exec '"$EXEDIR\OpenWar3.exe" --test-lab'`），
+于是它不需要构建还没有的编译器。
+它由构建的 `afterPack` 钩子编译
+（`packaging/after-pack.cjs`，
+任何脚本下的每个 Windows 构建都用），
+用 electron-builder 自己的 makensis，
+产出 `build/headless-tests-launcher.exe`
+（像 `build/` 其余部分一样被忽略）。
+**不是**靠安装器脚本里的 `!makensis`，
+那个试过：在 Linux 上该指令从 shell 的 `$_` 变量
+—— shell 最后启动的那个程序 ——
+挑编译器来跑，于是在一个 wrapper 下跑了 `/usr/bin/timeout`、
+而在 `pnpm dist:win` 下什么都没跑。
+它的图标是 `build/headless-tests.ico`，
+由 `tools/make-icon.mjs` 在每次 `dist:win` 写出。
+卸载器的 `RMDir /r` 把它随应用一起移除。
+想在没有 Windows 机器时试它，
+把它放在任意一个 `OpenWar3.exe` 旁、在 Wine 下运行：
+它会用 `--test-lab` 启动那个 exe。
 
 ### 那个坑：卸载器整个删掉 `$INSTDIR`
 
@@ -109,7 +139,7 @@ AppImage，那里算数的是 AppImage **文件**的文件夹
 | `Program Files (x86)\Warcraft III`、`Program Files\Warcraft III` | 启动器的默认 |
 
 这些一个都不被信任：每个候选都过选择器所问的
-同一道 1.30.4 检查（`electron/install.mjs` 的
+同一道版本检查（`electron/install.mjs` 的
 `looksLikeInstall`），于是陈旧值只是下一行而已。
 
 ## 未签名

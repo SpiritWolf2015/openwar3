@@ -93,7 +93,7 @@
 
 ## 测试
 
-- `tools/auto-camera-test.cjs`（在 `pnpm sim:test` 里）钉住：
+- `tools/tests/auto-camera-test.cjs`（在 `pnpm sim:test` 里）钉住：
   英雄压过安静基地、带缓动起手的干脆平移、
   超过 `SNAP_DISTANCE` 的直切、孤身英雄压过闲置军队、
   开局巡览（两个基地轮到、clash 结束它、自定义地图没有）、

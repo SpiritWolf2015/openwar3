@@ -185,7 +185,7 @@ helper。native 完全相同 —— 这是一个把已有 `registerNatives` 表�
   `int32 id, uint32 slot` 和一个可选 KMTF —— SD 渲染器只画 slot 0（war3-model 的
   `parseMaterials`，对着文件逐字节核过）。同时，模型 handler 不再把 v1000+ 文件变成 `.dds` 请求、
   也不再把 `reforged` 写进 SHARED solver params —— 阻塞点 4 在模型侧的孪生。由
-  `tools/render-mdx-v1100-test.cjs` 钉住。
+  `tools/tests/render-mdx-v1100-test.cjs` 钉住。
 * `war3mapSkin.txt`（地图自己的 war3skins 和 FrameDef 字符串覆盖）已读 —— 见下文 "Test of Balance"。
 
 ## 每个修复该住在哪里
@@ -250,7 +250,7 @@ w3i / w3e / 对象数据版本、脚本语言、每个 entry 的解析状态、�
 * **最先绊到的是 `InitHashtable`。** hashtable 声明在 1.30.4 自己的 `common.j` 里，却**完全没实现**，
   这根本不是兼容缺口 —— 是缺了一族标准 native，而约 2010 年后写的每张地图都把状态存在里面。
   发现它缺失的地图不会大声失败：每次 `Save` 是空操作、每次 `Load` 返回 0，于是地图跑着、悄悄忘掉
-  它知道的一切。现在在 `src/jass/natives/hashtable.ts`，`tools/jass-hashtable-test.cjs` 钉住它
+  它知道的一切。现在在 `src/jass/natives/hashtable.ts`，`tools/tests/jass-hashtable-test.cjs` 钉住它
   赖以建立的三条事实。
 * **字段访问器对我们的形状不对，被刻意留在外面。** `BlzSetUnitRealField` 改的是 ONE unit，而仓库
   完整的 meta-id → 字段路由（`data/objectData.ts` 里的 `UNIT_SETTERS`）写的是 `UnitDef`，也就是
@@ -339,7 +339,11 @@ table，未写过的下标读出该类型的默认值 —— 语料地图调用�
 **确定性**，因为 sim 是 lockstep：`math.random` 和 `math.randomseed` 用的是 GAME 的流 ——
 `GetRandomInt` 和 `SetRandomSeed` 所用的那个，与 Reforged 一致（Hive "Facts Megathread" fact 7：
 `SetRandomSeed(42)` 之后 `math.random` 滚出 `GetRandomInt` 会滚的）—— 它从对局 seed 起步、是
-runtime 的一个字段，于是每个客户端的 Lua 滚同样的数、replay 再滚一遍。fengari 是确定性的纯 JS
+runtime 的一个字段，于是每个客户端的 Lua 滚同样的数、replay 再滚一遍。
+一个小数上界被截成整数，和每个 native 截 real 一样，
+而标准 Lua 5.3 在那里是报错：Kobold Kingdom v2.0 用 0.85 的 scale 掷
+`math.random(scale*100, scale*110)`，它五个挖掘点里有三个始终没加载完。
+fengari 是确定性的纯 JS
 解释器，宿主不加时钟、不加 locale、也不遍历顺序可能不同的 JS `Map`。要留意的一件事是遍历
 `pairs(_G)` 并 ACT 于其顺序的地图；宿主自己在加载时做一次，并在使用名字前排序。
 
@@ -359,7 +363,7 @@ Reforged 一样。
 `TValue.setfltvalue`、`lua_pushnumber` 和编译器的常量），每个浮点 RESULT ——
 `+ - * / % ^ //` 和数值 `for` 的步长 —— 是精确结果朝零切到 single（`luai_numtrunc`）。只量过
 `+` 和 `*`；其余取同样的舍入，因为舍入模式是整个 VM 的一项设置。fact 3 的每个数字都精确出自
-这两个函数（`tools/jass-lua-test.cjs`）。浮点按 Lua 5.3 打印 single 的方式 PRINT
+这两个函数（`tools/tests/jass-lua-test.cjs`）。浮点按 Lua 5.3 打印 single 的方式 PRINT
 （`luaconf.h` 的 `LUA_FLOAT_FLOAT`，`"%.7g"`），否则 `tostring(0.1)` 会读作 0.10000000149012。
 JASS real 也是单精度（`jReal`，src/jass/values.ts），所以过桥的数在两侧都是同一个 single —— 但
 JASS 算术舍入到 NEAREST single 而不是朝零：朝零舍入只在 Lua 里量到，在 JASS 里它会让 Blizzard.j
@@ -400,7 +404,7 @@ trigger 里定主属性，每个分支修改它刚测过的属性 —— `== 1` 
 浪涛下的引擎"。）* 一个我们声明却答不出的字段记一次日志并返回类型默认值 —— 声明了比缺失好，因为
 未定义全局在 Lua 里是硬错误、在 JASS 里是静默 null。
 
-`tools/jass-blz-fields-test.cjs` 钉住这些值、默认值、拒绝，以及 prelude 与表仍共享 index。
+`tools/tests/jass-blz-fields-test.cjs` 钉住这些值、默认值、拒绝，以及 prelude 与表仍共享 index。
 
 ## Step 8 —— native 积压
 
@@ -598,8 +602,8 @@ trigger 不等尸体消散，所以还在场上的尸体会被从场上取走。
 
 刻意没做：`SetUbersplatRender` 和 `SetImageAboveWater`（没有资料说它们做什么）。`SetSkyModel` 在这里
 被押后，因为当时没有东西画天空；现在已经做了（`render/sky.ts`，下面的 Test of Balance 一节）。
-测试：`tools/jass-lightning-test.cjs`、`tools/jass-effect-blz-test.cjs`、
-`tools/jass-imagery-test.cjs`、`tools/sim-effect-anim-test.cjs`、`tools/sim-terrain-brush-test.cjs`。
+测试：`tools/tests/jass-lightning-test.cjs`、`tools/tests/jass-effect-blz-test.cjs`、
+`tools/tests/jass-imagery-test.cjs`、`tools/tests/sim-effect-anim-test.cjs`、`tools/tests/sim-terrain-brush-test.cjs`。
 
 ### `GetUnitDefault…` —— 类型，哪怕单位已经不在
 
@@ -634,7 +638,7 @@ instead of 30" —— hiveworkshop 335806；被钉住的单位和没有速度的
 structure，按 `MinBldgSpeed` 设下限）和 **`StrAttackBonus`**（每点主属性的伤害，隐含 1）。
 
 `MISC_UNREAD` 列出这套引擎声明了却没有系统读的 29 行（交易、跟随范围、死后 decay …）；地图门口
-把地图对其中一行的重述记成 "no system reads" 而不是应用它，`tools/sim-map-misc-test.cjs` 从源码
+把地图对其中一行的重述记成 "no system reads" 而不是应用它，`tools/tests/sim-map-misc-test.cjs` 从源码
 重新推导这份清单使它不能漂移。Frost Nova 现在也读它们：它的 `BuffID` 每一级都是 `Bfro`，而 Data 列
 只有它的两个伤害，所以减速属于那个 buff —— 0.5/0.25，也正是 Liquipedia 的 Frost Nova 卡上写的。
 它以前是手打的 0.4/0.4。
@@ -644,11 +648,11 @@ structure，按 `MinBldgSpeed` 设下限）和 **`StrAttackBonus`**（每点主�
 应用后、以及它与 `_DAMAGING` 如何不同（315）—— 一个该问资料的问题，不是猜。*（已定下并做完 ——
 见 "Test of Balance —— 浪涛下的引擎"。）*
 
-测试：`tools/sim-hero-attr-test.cjs` 和 `tools/sim-trigger-damage-test.cjs`（sim 算术 —— 伤害乘数
-由游戏自己的表算出而非抄写，以及含碰撞的距离规则）、`tools/jass-widget-damage-test.cjs` 和
-`tools/jass-predicates-test.cjs`（词汇表与接线，经真实解释器对着安装自己的 `common.j`；谓词桩对
+测试：`tools/tests/sim-hero-attr-test.cjs` 和 `tools/tests/sim-trigger-damage-test.cjs`（sim 算术 —— 伤害乘数
+由游戏自己的表算出而非抄写，以及含碰撞的距离规则）、`tools/tests/jass-widget-damage-test.cjs` 和
+`tools/tests/jass-predicates-test.cjs`（词汇表与接线，经真实解释器对着安装自己的 `common.j`；谓词桩对
 每个 hook 答得 DIFFERENTLY，于是一个接到五个视野问题中错误那个的 native 不可能碰巧通过）。
-`tools/sim-jass-hooks-test.cjs` 钉住两张表上精确的 hook 名册，所以每个加 hook 的 pass 也把名字加进
+`tools/tests/sim-jass-hooks-test.cjs` 钉住两张表上精确的 hook 名册，所以每个加 hook 的 pass 也把名字加进
 那里。
 
 ### Test of Balance —— skin 对象文件、导入的美术，以及脚本备货的货架
@@ -680,9 +684,9 @@ structure，按 `MinBldgSpeed` 设下限）和 **`StrAttackBonus`**（每点主�
   Test of Balance 用一个零再生的 `AIgx` 把 `GeneralHeroGlow.mdx` 挂在英雄身上，它曾画成一个死掉的
   "Glow" 按钮。
 
-测试：`tools/sim-object-skin-test.cjs`（skin 层，地图在安装里时对着真地图）、
-`tools/render-asset-solver-test.cjs`（地图优先，按 mount）、`tools/jass-imagery-test.cjs` 里的小地图
-检查、以及 `tools/sim-shadowmeld-test.cjs` 里的 trigger 添加技能检查。
+测试：`tools/tests/sim-object-skin-test.cjs`（skin 层，地图在安装里时对着真地图）、
+`tools/tests/render-asset-solver-test.cjs`（地图优先，按 mount）、`tools/tests/jass-imagery-test.cjs` 里的小地图
+检查、以及 `tools/tests/sim-shadowmeld-test.cjs` 里的 trigger 添加技能检查。
 
 地图记为缺失的三个 native，在它之后做完：
 
@@ -703,7 +707,7 @@ structure，按 `MinBldgSpeed` 设下限）和 **`StrAttackBonus`**（每点主�
   模型加载前设的 tag 在加载时就在，并且立即戴上，因为地图放置的中立单位不是每帧重新摆姿势的。
   Pillar 的三个站立（`stand`、`stand work`、`stand alternate`）就是它的三个状态。
 
-测试：`tools/jass-variable-event-test.cjs`、`tools/sim-anim-tags-test.cjs`。
+测试：`tools/tests/jass-variable-event-test.cjs`、`tools/tests/sim-anim-tags-test.cjs`。
 
 以及地图的界面层，站在它上面找出的四个 bug：
 
@@ -751,7 +755,7 @@ structure，按 `MinBldgSpeed` 设下限）和 **`StrAttackBonus`**（每点主�
   —— 别人的单位，加一张空卡。
 * 地图导入的 ICON（`blpIcon`）和控制台条只读安装；两者现在因与 `assetSolver.ts` 相同的理由先读地图。
 
-测试：`tools/sim-map-skin-test.cjs`、`tools/jass-audience-test.cjs` 里的选择用例。
+测试：`tools/tests/sim-map-skin-test.cjs`、`tools/tests/jass-audience-test.cjs` 里的选择用例。
 
 **`SetSkyModel`**（"Environment - Set Sky"）—— `render/sky.ts`。除非脚本设一个，否则没有天空：GUI
 默认是 `SkyModelNone`，一个 null 字符串（`UI\TriggerData.txt`），而 Test of Balance 的黑色地平线是
@@ -759,7 +763,7 @@ structure，按 `MinBldgSpeed` 设下限）和 **`StrAttackBonus`**（每点主�
 其 layer 大多既不测试也不写深度，所以它 FIRST 画，在与世界共用镜头、以 EYE 为中心的自己的场景里
 （在镜头之后、场景 update 之前移动，于是从不落后一帧）。它之后清除深度缓冲，因为 `SkyLight.mdl`
 的条纹 layer DO 写深度，而围着眼睛的球比远处地形更近。Human01 自己的调用（`LordaeronSummerSky`）
-能到达它。测试：`tools/jass-imagery-test.cjs` 里的天空检查。
+能到达它。测试：`tools/tests/jass-imagery-test.cjs` 里的天空检查。
 
 ### Test of Balance —— 浪涛下的引擎
 
@@ -780,8 +784,8 @@ native。最后那个子句又找出十一个 native，其中一个正是从来�
   而 LAN 客户端随单位收到全部（`UnitSnapshot.heldAbilities`）—— docs/items.md。一个单位自己的行以其
   写日志到达客户端（`AbilityDef.scriptWrites` → `UnitSnapshot.abilityWrites`），在那里由
   `SimWorld.abilityRowFromWrites` 重建并保留到宿主再次写，于是它的命令卡像宿主一样给按钮定价、计时
-  和措辞。`tools/jass-ability-fields-test.cjs`、`tools/sim-ability-instance-test.cjs`、
-  `tools/sim-item-ability-list-test.cjs`。
+  和措辞。`tools/tests/jass-ability-fields-test.cjs`、`tools/tests/sim-ability-instance-test.cjs`、
+  `tools/tests/sim-item-ability-list-test.cjs`。
 * **按单位的单位字段**（`BlzSetUnit{Integer,Real,Boolean}Field`、武器字段）。ONE unit
   （`SimUnit.fieldOverrides`、`scriptWeaponsOn`、`nameOverride`），整数编码在 `data/unitFieldCodes.ts`
   里是地图当字面量比较的那些，每处都注明出处。单位的 CURRENT 值经其经典 native 所走的门回答：
@@ -789,12 +793,12 @@ native。最后那个子句又找出十一个 native，其中一个正是从来�
   UNIT_STATE_MANA、`UNIT_RF_FLY_HEIGHT`（`ufyh`）是 `Get`/`SetUnitFlyHeight` 的 snap，而
   `UNIT_RF_SIGHT_RADIUS` 读此刻在用的半径（白天或夜晚的，含升级）。一次视野 WRITE 白天夜晚都保持，
   直到再次被写 —— OUR reading，没有资料定下它 —— 存在 `fieldOverrides` 里好让存档和 LAN 客户端带着
-  它。`tools/sim-unit-fields-test.cjs`。
+  它。`tools/tests/sim-unit-fields-test.cjs`。
 * **脚本能改的伤害事件。** 对一个注册了 DAMAGING 或写一击的脚本
   （`Interpreter.scriptModifiesDamage`），那一击同步交出两次：DAMAGING "before any armor, armor
   type and other resistances"，DAMAGED 就在 hit points 移动之前（jassbot、`BlzSetEventDamage`）。
   DAMAGING 里 ≤ 0 跳过 DAMAGED；负值治疗；嵌套有上限。其它每张地图保留排队的
-  `EVENT_UNIT_DAMAGED`。`tools/sim-damage-hook-test.cjs`、`tools/jass-damage-event-test.cjs`。
+  `EVENT_UNIT_DAMAGED`。`tools/tests/sim-damage-hook-test.cjs`、`tools/tests/jass-damage-event-test.cjs`。
 * **一个 `Convert…` 常量上的 `GetHandleId` 是它的 INDEX。** Damage Engine 读
   `GetHandleId(BlzGetEventAttackType())` 并测 `== 0`（一个法术）和 `== udg_DAMAGE_TYPE_NORMAL`，
   后者由它自己的 config 设为字面量 4。我们驻留的 id（49、55、76）让每一击都成了没有已知类型的
@@ -825,8 +829,8 @@ native。最后那个子句又找出十一个 native，其中一个正是从来�
   `UnitDamageTarget` 现在把它的 damage 和 weapon type 也递过去，好让 DAMAGING handler 看见它们。
 
 现场验证：第 1 波以 Player(20) 刷出、与英雄交战，Damage Engine 从那一击读出 Pierce / Normal / Hero。
-测试：`tools/sim-script-natives-test.cjs`（各自做什么）、`tools/jass-script-natives-test.cjs`
-（每个参数经真实 blizzard.j BJ）、`tools/sim-jass-hooks-test.cjs` 里的食物写。
+测试：`tools/tests/sim-script-natives-test.cjs`（各自做什么）、`tools/tests/jass-script-natives-test.cjs`
+（每个参数经真实 blizzard.j BJ）、`tools/tests/sim-jass-hooks-test.cjs` 里的食物写。
 
 ### Test of Balance —— 地图自己的 frame
 
@@ -854,13 +858,25 @@ frame 模型现在 DRAWS（`ui/scriptFrames.ts`），而且由画游戏自己面
   以及 `BlzGetAbilityIcon` 回答任何带 Art 字段的对象：地图用
   `BlzGetAbilityIcon(GetUnitTypeId(u))` 填满它的英雄列。
 * **游戏自己的 frame。** `BlzHideOriginFrames(true)` 拿走 ORIGIN frame —— HUD 的 socket 和系统按钮
-  —— 留下控制台美术、资源条和黑色的 `ConsoleUIBackdrop`，地图按名字隐藏后者（其上的
+  —— 连控制台美术和资源条一起带走，只留下黑色的 `ConsoleUIBackdrop`，地图按名字隐藏后者（其上的
   `BlzFrameSetVisible` 到达 `ConsoleUi.setBackdropVisible`）；两者据 Tasyen 的 "UI: OriginFrames"
-  （hiveworkshop 316034）。FRAME 组里一个挂在 `ConsoleUIBackdrop`/Leaderboard/Multiboard 之外任何
+  （hiveworkshop 316034），其截图显示只剩那个盒子。只有 2.0 的控制台美术能在该调用后存活。
+  `ORIGIN_FRAME_WORLD_FRAME` 是**整块屏幕**、不是 4:3 盒：挂在它上面的 frame 挂在窗口边缘
+  （Kobold Kingdom 的标题画和队伍面板）。
+  一个从鼠标底下移走的 frame 是 **LEFT**（`FRAMEEVENT_MOUSE_LEAVE`），
+  尽管浏览器对此一言不发：那张地图就只靠该事件隐藏它的 tooltip
+  （`ScriptFrames.leaveGone`）。悬停是 **FRAME** 的、不是 DOM 元素的：
+  frame 一变元素就重建，而一个被某元素打开的 tooltip
+  过去在它底下的元素被换掉时仍挂着不落。
+  重建两侧的一次按下与抬起仍算一次点击。
+* **`BlzGroupAddGroupFast(whichGroup, addGroup)`** 把**第一个**组的单位加到**第二个**里、
+  并回答加进去了多少，`BlzGroupRemoveGroupFast` 是它的孪生（jassdoc）。
+  读反了，Kobold Kingdom 在循环前复制的每个组都变空、没有一个范围技能命中。
+  FRAME 组里一个挂在 `ConsoleUIBackdrop`/Leaderboard/Multiboard 之外任何
   父上的 frame 被约束在 4:3 盒内（"If a part of them leave it, they become malformed"），裁剪着画；
   SIMPLE frame 自由，而一个 `Texture` 块上的脚本贴图就是它的 `File`。
 
-测试：`tools/jass-frames-test.cjs`（模型经真实解释器，以及它变成的树）。现场验证：Info 开关打开
+测试：`tools/tests/jass-frames-test.cjs`（模型经真实解释器，以及它变成的树）。现场验证：Info 开关打开
 面板，悬停一个已学技能显示它的 `BoxedText`。
 
 ### 一张自带表的地图
@@ -940,12 +956,12 @@ DotA 搭建英雄所用的其余部分，是地图用作 BASE 的 stock 技能 �
 | `AI**` | 单位 OWN 列表上的物品技能 | 被动像在携带者身上一样生效（`AIdd` 是 Elune's Grace 的 `pierceTaken`/`magicTaken` —— Spell Shield）；从列表施放的主动物品 code 跑物品的效果（`AIct` = Moonstone 的夜晚 —— Darkness） |
 | `AUfa` `ANbr` `ANpa` `AIha` `AIda` `AIde` `AIsb` `Amgl` `ANic` `ANde` `Aphx` | dummy base | 按 stock 行的瞄准可施放 / 被动；效果由地图的 trigger 做 |
 
-`tools/sim-map-tables-test.cjs` 断言每个 DotA 英雄技能的 base code 都已知。
+`tools/tests/sim-map-tables-test.cjs` 断言每个 DotA 英雄技能的 base code 都已知。
 
 还有两个地图脚本赖以分支、而引擎从不读的数字：一个单位类型的 **Point Value**（`UnitData.slk points`、
 `upoi`；`GetUnitPointValue[ByType]`）—— DotA 的商店卖 dummy UNITS，而它的出售 trigger 只在卖出单位
 值 200–499 时把它变成物品 —— 以及一个过期的一次性 timer 恰好读 **0**（见 timer 测试）。测试：
-`tools/sim-map-tables-test.cjs`（source 的规则，以及地图在安装里时 DotA 的类型经它）。
+`tools/tests/sim-map-tables-test.cjs`（source 的规则，以及地图在安装里时 DotA 的类型经它）。
 
 ### 地图发放的 stock 技能
 
@@ -966,7 +982,7 @@ Faerie Dragon 的 Mana Flare、Phoenix 的火、每个 critter 的 Wander。每�
 | `Asps` | Spell Steal | 目标自己一方挂的 buff 去施法者一方、curse 反向、绝不落到魔法免疫单位（含 Spell Breaker）；无接收者时是普通驱散；order、接收者和例外在 `spellStealPlan` |
 | `Apos` | Possession (RoC) | 无控制的 `Aps2`：灵魂在施法时离开，身体在落点换手 |
 | `ANsu` | Submerge | morph 开关（DataA ⇄ `UnitID1`） |
-| `Amfl` | Mana Flare | 一个 CHANNEL；`Area1` 内敌方施法让其施法者付出 cost × DataA/DataB、上限 DataC/DataD，在 `[Bmfl]` 的 `MFPB` 闪电下（`flareStrike`） |
+| `Amfl` | Mana Flare | 一个 CHANNEL（+DataE 护甲）；`Area1` 内敌方一次施法由**一条**龙应答、随后等 `Cast1`：施法者及他一方 `Rng1` 内每个用蓝者付出 cost × DataA/DataB、上限 DataC/DataD，溅射按**施法者**的抗性抵挡，全在法术出手之前（`flareStrike`、`sim-mana-flare-test.cjs`） |
 | `Apxf` | Phoenix Fire | 每 `Cool1` 抛向附近敌人：DataA，然后每秒 DataB、持续 `Dur1`/`HeroDur1` |
 | `Assp` / `Aspd` | Spawn Spiderlings / Spiders / Hydra | 在它死的地方 DataA 个 DataB（`deathSpawns`） |
 | `Asac` | Sacrifice | Acolyte 走进坑里（`TARGET_COMES_TO_CASTER`）并消失；坑随后在自己的队列上按 `bldtm` TRAIN Shade（Cancel 把 Acolyte 还回来） |
@@ -989,7 +1005,7 @@ Giant 永远进不了 War Club 的 32。
 淡紫矩形），但地平线以下也是超出镜头 FarZ 的一切：冰封王座片尾透过一座远桥的拱看向 FarZ 4964
 之外的地面，而那次裁剪把它画成黑洞，真实客户端那里显示天空和白雾。淡紫角落是代价。
 
-`tools/sim-stock-abilities-test.cjs` 用安装自己的行跑每一个；`tools/sim-map-tables-test.cjs` 断言
+`tools/tests/sim-stock-abilities-test.cjs` 用安装自己的行跑每一个；`tools/tests/sim-map-tables-test.cjs` 断言
 两张地图的 stock code 都已知。
 
 ### Bleach vs One Piece —— dummy、受保护地图，以及一个早早给单位穿衣的脚本
@@ -1056,7 +1072,7 @@ replay 上；同一段 22–37 fps → 无头 113–141 fps）：
 保护器除了脚本也损坏 ARCHIVE，用的是 Storm（游戏的读取器）不予理会的方式。读取器是
 mdx-m3-viewer 的、打了补丁（`patches/mdx-m3-viewer@5.12.0.patch` 里的
 `dist/cjs/parsers/mpq/{archive,hashtable,blocktable,file}.js`），而
-`tools/mpq-protection-test.cjs` 手工造出每种花招并断言每个真实文件仍能读回 —— 未打补丁的读取器
+`tools/tests/mpq-protection-test.cjs` 手工造出每种花招并断言每个真实文件仍能读回 —— 未打补丁的读取器
 在前 9 个用例里失败 7 个：
 
 - **跑过 EOF 的表**（或声称 2^28 个 entry）：按文件实际持有的整个 entry 数读取，用不存在的 EMPTY
@@ -1093,13 +1109,13 @@ mdx-m3-viewer 的、打了补丁（`patches/mdx-m3-viewer@5.12.0.patch` 里的
   不带任何暴雪代码。一个 `oskeytype` 是 Windows 虚拟键码、一个 event id 是 `GetTriggerEventId`
   比较的东西，所以那些保留更新游戏的数字；别的都不必。
 - 由 `src/jass/natives/later.ts` **回答**，frame API 那份由 `src/compat/frames.ts` 回答。
-  `tools/jass-later-natives-test.cjs` 断言 prelude 声明的每个 native 都已实现。
+  `tools/tests/jass-later-natives-test.cjs` 断言 prelude 声明的每个 native 都已实现。
 
 每次注册都声明自己是三者中的哪一种：
 
 | 种类 | 意味着什么 | 例子 |
 | --- | --- | --- |
-| BEHAVIOUR | 引擎有这个东西 | `BlzQueue…OrderById`（shift 队列，为脚本）、`BlzGetUnitAbilityCooldownPercent` 及其 setter、`BlzUnitHeal`、`BlzPauseUnitEx`（计数）、`BlzTriggerRegisterPlayerKeyEvent`、`BlzSendSyncData`、`BlzGetNumDoodads` / `BlzGetDoodadX…`、28 个 `BlzCreate…Destructable…` 创建器、`BlzIsTerrainPathableEx`、`BlzBitAnd/Or/Xor`、`MathRound`、像素 ↔ frame 换算、`BlzFrameSetParent` / `GetChild` / `AddText` |
+| BEHAVIOUR | 引擎有这个东西 | `BlzQueue…OrderById`（立即开始，旧命令接在它后面 —— 不是 shift 队列）、`BlzGetUnitAbilityCooldownPercent` 及其 setter、`BlzUnitHeal`、`BlzPauseUnitEx`（计数）、`BlzTriggerRegisterPlayerKeyEvent`、`BlzSendSyncData`、`BlzGetNumDoodads` / `BlzGetDoodadX…`、28 个 `BlzCreate…Destructable…` 创建器、`BlzIsTerrainPathableEx`、`BlzBitAnd/Or/Xor`、`MathRound`、像素 ↔ frame 换算、`BlzFrameSetParent` / `GetChild` / `AddText` |
 | STORED | 一个这里没东西消费的设置；getter 答 setter | HUD 缩放、镜头类型和标签、两个新 handicap、英雄光晕、绘制还没读的 frame 属性（`FrameObj.extra`） |
 | ABSENT | 一套这套引擎没有的 SYSTEM | Reforged HD skin（一个单位的 "skin" 就是它的类型）、面部动画、HD 水和雾样式、以及 3.0 的 equipment / bag / loadout 背包 —— 什么都不会被装备，每次 equip 被拒绝，"extended" 背包就是那六格 |
 
@@ -1194,7 +1210,7 @@ Luraph 混淆、藏在保护器之后。它所需的一切都是通用缺口，�
 
 - **一个诱饵 MPQ header。** 归档在 512 带一个假 header、在 1024 带真的；viewer 的 `searchHeader`
   取了第一个。它现在取第一个其 hash 和 block 表位于文件之内的（`isarchive.js` hunk；
-  `tools/mpq-protection-test.cjs` case 11）。
+  `tools/tests/mpq-protection-test.cjs` case 11）。
 - **来自 Lua 的 JASS 数组全局。** `bj_FORCE_PLAYER[i]` 对 Lua 是一张 table —— 一个代理，其
   `__index`/`__newindex` 读写 live `JassArray`（`compat/lua/host.ts`）。
 - **`Player(i)` 越界是 null**（28 个客户端槽，`CLIENT_PLAYER_SLOTS`）：脚本循环 `Player(i)` 直到
@@ -1214,7 +1230,7 @@ Luraph 混淆、藏在保护器之后。它所需的一切都是通用缺口，�
   自己的 Build 按钮。
 - **一个不点名任何 kind 的武器 Targets Allowed 不限制任何 kind。** 每个波次 creep 是
   `ua1g=enemies,vulnerable`、每个战士 `ua1g=enemies`；读成 kind allow-list 时它们谁都打不到，每一波
-  都站在出生点（`weaponVs`、`WEAPON_KIND_WORDS`；`tools/sim-attack-order-test.cjs`）。
+  都站在出生点（`weaponVs`、`WEAPON_KIND_WORDS`；`tools/tests/sim-attack-order-test.cjs`）。
 - **`IsNoVictoryCheat`/`IsNoDefeatCheat`** 回答游戏的 `itvexesme`/`strengthandhonor`。
 
 **W3C 锁被原样留着。** 在 8.68 秒，脚本经 `Preloader` 读
@@ -1277,7 +1293,7 @@ frame：模式投票（Classic / Draft / Mixed）、种族选择、Menu、Abilit
 
 - **bzip2 sector。** Storm 的 mask bit 0x10。viewer 补丁加了一个按格式写出的解码器
   （`parsers/mpq/bzip2.js`）并 FIRST 撤销它，因为 Storm 最后才应用它。在它之前，地图的表根本打不开。
-  `tools/map-reforged-tables-test.cjs` 对着 `bzip2` 工具自己的输出检查它，含三块流和
+  `tools/tests/map-reforged-tables-test.cjs` 对着 `bzip2` 工具自己的输出检查它，含三块流和
   bzip2-over-deflate。
 - **Reforged 的 profile 布局**（`src/data/reforgedProfiles.ts`）。美术从 SLK 搬进了 `*Skin.txt`
   （`UnitUI.slk` 根本没有 `file` 列，于是每个单位都被当作无模型跳过），一个 skin 字段可以按 FLAVOUR
@@ -1295,13 +1311,13 @@ frame：模式投票（Classic / Draft / Mixed）、种族选择、Menu、Abilit
   建筑、一个训练出的单位）在脚本泵的 TOP 进入它们的 region，早于它们的 order 和 construct 事件
   （`Interpreter.enterNewUnits`）。地图的单位 indexer 建在那个事件上，而它的 order handler 对一个
   未索引就遇上的建筑打印 "error - E40"。region 泵把两者都记录，于是不重复抛
-  （`tools/jass-region-pump-test.cjs`）。
+  （`tools/tests/jass-region-pump-test.cjs`）。
 - **地图自己的字体。** 它的 war3mapSkin.txt 点名 `MasterFont=universal.ttf`（13 MB、47 060 个字形），
   而它的 tooltip 把属性图标（攻击、建造时间、生命、护甲）写成只有那个字体有的 Private Use 字符
   U+E000…U+E008。它进入字体栈、紧跟在 Friz Quadrata 之后（`setMapFont`，ui/gameFont.ts）：文字保留
   经典字面，地图的回答补 Friz 做不到的。Chromium 的 sanitizer 在 glyph 47050 上拒绝该文件，那个字形
   的 point flags 设了保留位 0x80。Windows 忽略那位，而每份字体走的拷贝会清掉它（ui/unhintFont.ts、
-  `tools/font-unhint-test.cjs`）。
+  `tools/tests/font-unhint-test.cjs`）。
 - **兵线是刻意不可建造的。** 地图自己的寻路（`war3map.wpm`）把鹅卵石兵线标为 0x08，于是一个放置
   幽灵在那里变红、在旁边草带上变绿。那是地图，不是 bug。
 
@@ -1437,6 +1453,17 @@ CLEAR，于是它们经 `startCustom` 进来，而 Computer+ 把它们当作 alt
   Total Initialization 这个常用的启动库就那样找 `MarkGameStarted`，把 "no such function" 读成
   "already started" 并扔掉自己的 API，于是地图什么都没跑。它随后在上面包一层 wrapper，所以
   blizzard.j 自己的调用必须抵达 wrapper、wrapper 的调用抵达原件（`callFunction(…, engineOnly)`）。
+- **`getmetatable(_G)` 必须回答 nil**（`installMetatableDoors`，`compat/lua/host.ts`）。
+  同一个事实从另一面看：游戏的 `_G` 没有 metatable，而我们的有一个。
+  Legion TD 11.5（Team OZE，一坨 Luraph 混淆块、整个游戏 init 都在里面）
+  带着一个完整性守卫：给 `getmetatable(_G)` 和它期待的每个全局函数拍快照，
+  四秒后再查一遍，不一致就同步一个 kill switch、
+  其 handler 对每个玩家调 `EndGame` —— 地图"崩"在模式选择处、哪里都没有报错。
+  桥的 metatable 被藏起来，而**地图**设在 `_G` 上的那个被放在旁边、
+  在引擎的名字之后被问，于是靠 `__newindex` 抓晚来全局的守卫
+  表现得和游戏里一样。靠在携带那个开关的 `BlzSendSyncData` 处
+  dump 混淆块自己的 VM 寄存器（`lua_getstack`/`lua_getlocal`）找到：
+  守卫的那张表就坐在一个 local 里、字段名完好。
 - **一个没有长度的雾是它距离处的一堵墙。** `SetTerrainFogEx(0, 100000, 100000, …)` 把雾放到看不见；
   除以零时它把世界涂黑（`render/fog.ts`）。
 - **小地图属于地图。** 每个单位类型都有 `Hide Minimap Display`（`hideOnMinimap`，没有 stock 单位设

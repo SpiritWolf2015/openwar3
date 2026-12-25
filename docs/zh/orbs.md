@@ -26,7 +26,7 @@ Frost Wyrm 的 Frost Attack
 `orbAttachments`，
 [`src/render/mapViewer.ts`](../../src/render/mapViewer.ts)
 里的 `collectOrbAttachments`。
-由 `tools/sim-orb-test.cjs`（`pnpm sim:test`）核对。
+由 `tools/tests/sim-orb-test.cjs`（`pnpm sim:test`）核对。
 
 ## 优先级阶梯
 
@@ -134,7 +134,7 @@ Brewmaster 和 Gargoyle 同理
 `uaen`（weapsOn）覆盖全经它流过。
 见 `src/data/enums.ts` 的
 `isRangedWeapon`/`launchesMissile`
-和 `tools/sim-missile-art-test.cjs` 的两半。
+和 `tools/tests/sim-missile-art-test.cjs` 的两半。
 
 ## 家族
 

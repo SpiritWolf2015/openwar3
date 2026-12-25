@@ -6,7 +6,7 @@
 [`src/sim/world.ts`](../../src/sim/world.ts) 里的转向 pass 与
 `setUnitFacing` / `propWindowOf` / `facesTarget`，
 本体在 [`src/sim/orient.ts`](../../src/sim/orient.ts)；
-由 `tools/sim-turning-test.cjs` 钉住。
+由 `tools/tests/sim-turning-test.cjs` 钉住。
 
 ## 两种朝向
 
@@ -36,7 +36,9 @@
 - **推进窗口**（`UnitData` 的 `propWin`，度；`uprw`；
   `SetUnitPropWindow`）：偏离其朝向超过这个值时，单位原地转身。
   836 行里 730 行是 60°，攻城器械 30°，船 15°，
-  Locust 170°。短于一个寻路格的一段路程豁免
+  Locust 170°。一个脚本的窗口 0 把单位定住；
+  它照样转身、挥击和施法。
+  短于一个寻路格的一段路程豁免
   （我们的：绕过墙角不算新朝向）。
 - **`AttackHalfAngle`**，用于挥击和施法。实测：
   最慢曲线上的单位与最快曲线上的单位在同一刻落下打击，

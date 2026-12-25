@@ -166,6 +166,17 @@ Spirit Lodge、Voodoo Lounge 和 Troll Burrow 在内
   —— `drawnFromMemory` ——
   于是一栋已探索但看不见的敌方建筑
   既不能框、也不能点。
+  一个**可破坏物**（桶、笼子、门）也过它：
+  在已探索的迷雾里被画出，
+  但只在视野内可悬停、可选中。
+  一次右键或一个已待发的 Attack 在那里够得到它
+  （`fogOrderable`），
+  而**任何**命令、法术的也算，
+  都够得到已探索地面上的一栋**中立**建筑：
+  一张地图的 Pearl Reef 夜里、隔着半张地图被人干活，
+  光标下却连名字都没有。
+  一个玩家被记住的建筑仍在够不到的地方。
+  它从不戴血条，它的面板也不印生命。
 - 活的选框**精确预演释放时会拿走什么**，
   每个圈用各自的阵营颜色（`ringAllegiance`），
   于是一个框可能拿走的那个敌人预演成红色，
@@ -215,7 +226,7 @@ Ctrl 把这两半都掰弯：
 | 形状提取 + 射线测试 | [`src/render/modelCollision.ts`](../../src/render/modelCollision.ts) |
 | `pickAt` / `pickVolumes` / `boxSweep` / `boxPicks` | [`src/game/rts.ts`](../../src/game/rts.ts) |
 | 线框覆盖层 | [`src/render/mapViewer.ts`](../../src/render/mapViewer.ts) 里的 `pushColliderVolume` |
-| 无头测试 | `tools/render-model-pick-test.cjs`（`pnpm sim:test`） |
+| 无头测试 | `tools/tests/render-model-pick-test.cjs`（`pnpm sim:test`） |
 
 ---
 

@@ -242,7 +242,7 @@ Echo Isles、287 单位、两军交战、
   并在 `Math.hypot` 前按一个轴拒绝，
   带一单位余量
   好让舍入从不裁定边界上的身体。
-  `tools/sim-autocast-scan-test.cjs`
+  `tools/tests/sim-autocast-scan-test.cjs`
   以两种方式跑一局 108 单位 melee、
   要求 900 步世界完全相同
   —— 死亡、增援、治疗、
@@ -395,7 +395,7 @@ Echo Isles、287 单位、两军交战、
   缓存的栅格做一次 `statesAtGrid` 调用，
   每列每行的格用 `stateAt` 自己的表达式
   各找一次。
-  `tools/sim-vision-grid-test.cjs`
+  `tools/tests/sim-vision-grid-test.cjs`
   在三张栅格的每个点上
   （小地图的、
   一条越过每条边的、
@@ -589,7 +589,7 @@ Echo Isles、287 单位、两军交战、
   应答那些；
   `invalidateAround` 和 `clear`
   按同一规则覆盖它。
-  `tools/sim-vision-cache-test.cjs`
+  `tools/tests/sim-vision-cache-test.cjs`
   加了一支带伐木的磨动军队
   （30 轮、逐格对未投射网格）
   以及被钉住的情形
@@ -725,7 +725,7 @@ Echo Isles、287 单位、两军交战、
   结果是**共享**的、所以只读
   —— `recomputeStats`、
   它唯一的调用方、只读它。
-  `tools/sim-upgrade-cache-test.cjs`
+  `tools/tests/sim-upgrade-cache-test.cjs`
   以两种方式跑一局 120 单位战斗
   600 步、
   穿过双方的研究、

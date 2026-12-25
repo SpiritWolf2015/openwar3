@@ -8,10 +8,23 @@
 > 它的兄弟是 [`melee-ai.md`](../melee-ai.md) —— 暴雪自己的 melee AI，本作不替换、不改动它，
 > 也不与它共享一行状态。
 
-Warcraft III 随包一个 melee computer，我们随包它的移植：四份 JASS 脚本架在一个约 150 个引擎
-native 的 JASS 库上，逐函数转录（[`melee-ai.md`](../melee-ai.md)）。它是参照，也是 —— 按 2002
+Warcraft III 随包一个 melee computer，而**我们运行它**：四份 JASS 脚本架在一个 JASS 库上，
+出自玩家自己的安装，跑在约 150 个引擎 native 上
+（[`melee-ai.md`](../melee-ai.md)）。它是参照，也是 —— 按 2002
 年以来每一份说法、包括 issue #124 的 —— 一个 *不愉快的首个对手*：easy computer 照样扩张、
 照样造塔、照样堆兵、照样跑一套新手答不上来的建造顺序。
+
+## 它的名字
+
+一个 Computer+ 座位用一个编出来的名字出场：`AI_` 加上过滤器自己的双词名字
+（`makeName`，一个无名的 LAN 玩家拿到的那个）："AI_WarmTheory"，而不是 "Computer+ (Normal)"
+—— 开发者的要求。它只在**一次**地方摇出，即对局 config 被构造之处
+（[`src/ui/aiNames.ts`](../../src/ui/aiNames.ts) 的 `nameComputerPlus`，由 Custom Game 屏、
+LAN 主机的 `buildStart` 和 dev boot 调用），并作为 slot 的 `playerName` 随行
+（LAN `start` 时作为 slot 的 `name`）。`playerLabels` 读它，于是加载屏的名册、owner 行、
+聊天和 `GetPlayerName` 说的是同一个名字。经典 computer 保留它的大厅标签，
+**地图**把座位定为 computer 的也一样（大厅里那行灰色、锁住的座位，比如 Test of Balance 的
+敌方一侧）：它按 Computer+ 关掉时该有的名字命名。
 
 ## 它是一个 MELEE 玩家，在自定义地图上它不玩
 
@@ -27,13 +40,13 @@ Computer+ 整局在造一座没人要的基地，而每条读 tech tree 或起�
 说一次，于是勾了框却看着经典 AI 玩的玩家不必猜。
 
 一章 CAMPAIGN 直接拒绝它，不管 melee flag：一章的 computer 永远是暴雪的 —— 该章自己的
-`.ai` 脚本（docs/melee-ai.md "Campaign chapters"），或某章若曾要过的种族移植。
+`.ai` 脚本（docs/melee-ai.md "Campaign chapters"），或某章若曾要过的种族脚本。
 `prepareMeleeAI` 被告知这局是战役（`MeleeConfig.campaign`），把每个座位的 `plus` 清掉，
 `startMeleeAIFor` 在座位处再次检查 `campaignMatch`。一章的 config 今天不设 `aiPlus`
 （main.ts `campaignConfig`），所以这是一条规则而非 config 的偶然：没有偏好、大厅或 dev boot
 能把 Computer+ 放到一个任务背后。决定本身是 [`src/game/aiSeating.ts`](../../src/game/aiSeating.ts)
 里的两个纯函数 —— `armAiSeats`（对局 armed 时清 flag 的那个）和 `pickAi`（在座位处再次拒绝，
-哪怕一章的 w3i 设了 melee flag）—— 而 `tools/ai-seating-test.cjs` 把每道守卫**各自**钉住，
+哪怕一章的 w3i 设了 melee flag）—— 而 `tools/tests/ai-seating-test.cjs` 把每道守卫**各自**钉住，
 于是谁也不能悄悄变成唯一那道。也在 Orc03 上实时核对过：把 `plus` 强加到一个座位、并向
 `startMeleeAIFor` 要 `human.ai`，暴雪的 AI 接了它。
 
@@ -790,7 +803,7 @@ Murloc 从没被挥过。
 直接问它。Nightcrawler 在它的营地被打那一刻起身，随后像任何别的身体一样被挑中。
 
 一个其 LAST creep 全都藏起来的营地（`campHidden`）在天亮前没有可打的东西，于是 run 在到达时
-结束：营地被避开 `CAMP_SHUN`、队伍去下一个。`tools/ai-plus-hidden-creep-test.cjs` 钉住两半。
+结束：营地被避开 `CAMP_SHUN`、队伍去下一个。`tools/tests/ai-plus-hidden-creep-test.cjs` 钉住两半。
 
 ### ……而且一个它到不了的 ASSAULT 也被注销
 
@@ -848,7 +861,7 @@ Town 0 从不被问 —— 我们自己的起始位置按定义是我们的，�
 `mineBuildings` 从 `secondaryTown` 上去，而非经 `startExpansion` —— 那一行存在正是为抓住一个
 `expand` 只 *claimed* 的镇，因为 `nextExpansion` 在 foe 被问之前就登记了镇。它谁都没问，
 于是一个 Acolyte 每个建造 pass 都走进 Necropolis 被扣住所对的那个营地。两道门现在都问
-`townGuarded`，这正是它为何是 public。钉在 `tools/ai-plus-ladder-test.cjs`。
+`townGuarded`，这正是它为何是 public。钉在 `tools/tests/ai-plus-ladder-test.cjs`。
 
 **……而且曾有 THIRD 道门：`meleeTownHall(1, …)`**，在阶梯靠顶处，它为任何有矿无大厅的镇
 要一座大厅 —— 一个被 claim 的镇就是。在 Echo Isles 上观察（一个 Insane 暗夜精灵对人类，
@@ -1014,7 +1027,7 @@ Wagon 190（`UnitBalance.slk` `spd`），一个停下来杀东西的英雄落后
   的营地。绝不动一个 `COHESION_COMBAT` 内有敌人的单位 —— 把一个从架里拉出来不是 cohesion
   —— 且防守完全豁免：有东西在基地里，先到那里的士兵该在挥击。
 - **LOST 在 fighting BEFORE 问，而这个 ORDER 就是规则。** 上面两个测试被陈述为一个函数
-  （`cohesionCall`，钉在 `tools/ai-plus-army-test.cjs`），precisely 因为哪个先跑就是整个答案：
+  （`cohesionCall`，钉在 `tools/tests/ai-plus-army-test.cjs`），precisely 因为哪个先跑就是整个答案：
   一个越过 `FOLLOW_RADIUS` 的单位**不在一场架里** —— 它站着的地方没有架，只有它自己和找到
   它的东西 —— 于是把士兵留在战斗里的规则不许够到它。反过来问（以前正是那样），一个在路上
   惹了 creep 的 Grunt 被钉在外面、只要有任何敌对东西在它 500 内就一直，而那在一张 melee
@@ -1071,7 +1084,7 @@ Wagon 190（`UnitBalance.slk` `spd`），一个停下来杀东西的英雄落后
   界，于是两条规则在同一行交接）；以及锚的 `CONTACT_LOOK` 内有一个 **玩家军队** 时不
   （以 `contactPass` 自己的 filter 量）。Creep 刻意不在最后那个里 —— 它们站它们站的地方且
   leash 回家 —— 而那正是全部要点。AI 放弃的是它路过什么上的免费击打，那恰好是它为作为一个
-  身体抵达所该拿来换的。两个方向都钉在 `tools/ai-plus-army-test.cjs`。
+  身体抵达所该拿来换的。两个方向都钉在 `tools/tests/ai-plus-army-test.cjs`。
 
 ### 接战，或回家 —— 但绝不走过一支军队
 
@@ -1116,7 +1129,7 @@ the opponent's army"*。
 （把行军关掉）读同一个 frame，因为一个其中一个看得见、另一个看不见的身体是一列停止走路却
 从不决定任何事的纵队。frame 是波里每个身体加锚、外面一个 bounding box —— box 是让它便宜的
 东西，因为 contact 对世界上每个单位、每个 army pass 都问、而几乎一切以 O(1) 过不了它。
-`inContact` 是纯的且被导出，并由 [`tools/ai-plus-army-test.cjs`](../../tools/ai-plus-army-test.cjs)
+`inContact` 是纯的且被导出，并由 [`tools/tests/ai-plus-army-test.cjs`](../../tools/tests/ai-plus-army-test.cjs)
 为与 `marching` 相同的理由钉住。
 
 ### 军队远在外的基地被攻击：英雄 READS 卷轴回家
@@ -1243,7 +1256,7 @@ expansion instead of their main base most of the time (if an expansion exists)"*
   `SimWorld.canReachUnit`）。它以前被当作一个 POINT 问 —— 大厅的中心 —— 而 `canWalkTo`
   给一个点两格余量，可一座 Town Hall 的中心在自己被封的 stamp 里深四格：地图上每个扩张都读成
   不可达，于是每波和每次 press 都去 main（"currently they target only their main base"），而
-  `expansionFirst` 的 roll 甚至从未被抵达。`tools/sim-reach-building-test.cjs` 钉住两个答案。
+  `expansionFirst` 的 roll 甚至从未被抵达。`tools/tests/sim-reach-building-test.cjs` 钉住两个答案。
   我们自己 NEXT 矿上的守卫（`expansionFoe`，别人先到时是一座建筑）以同样方式问。
 * **扫掠**（`sweepPass`）：开场巡游回家后，每 `PlusProfile.sweepEvery`（Normal 120 秒、
   Insane 75 秒；Easy 从不侦察）同一套 scout 机器带一个工人绕最多 `SWEEP_STOPS` 个矿
@@ -1361,7 +1374,7 @@ only) be more keen towards training a second hero when it reaches tier 2"*；Eas
 
 于是那一行被**在两个不同高度问两次**，tier 决定两者中哪个 ever 触发（`tierTwoHero`）。
 tier-2 那份坐在哪就是它发不发生的全部：第一次把它放在扩张正上方，而那量出来完全没有变化
-—— [`tools/ai-plus-ladder-test.cjs`](../../tools/ai-plus-ladder-test.cjs) 有二十个 build 里
+—— [`tools/tests/ai-plus-ladder-test.cjs`](../../tools/tests/ai-plus-ladder-test.cjs) 有二十个 build 里
 十个到十分钟时 tier 2 带**一个**英雄、在它们三分之一的 pass 上停在第二个英雄自己那行。
 **一行不必 unreached 才 unaffordable**：`OneBuildLoop` 花一份滚动预算，于是它上面的 tech
 建筑、升级和 Castle 在英雄行被读到之前把金子拿走，每 pass、永远。它放到三者全部之上、
@@ -1760,7 +1773,7 @@ ON TOP of the mix —— `army` 按单位类型问，所以这些是被加上、
 一座 Workshop 要 Keep 和 Blacksmith）。"Later into the game" 是两道门：一座 TIER-2 大厅立起
 （Glaive Thrower 在表里是 tier 1，可一支 tier-1 军队该在 creeping）和 `SIEGE_AFTER`（16）
 军队 food 已派出。`setBuildUnit` 是绝对的，于是一辆丢掉的 Mortar Team 被替换、两辆站着不
-预留任何东西。十分钟 headless 量过（tools/ai-plus-ladder-test.cjs）：tier-2 时钟精确到秒不变，
+预留任何东西。十分钟 headless 量过（tools/tests/ai-plus-ladder-test.cjs）：tier-2 时钟精确到秒不变，
 到那时约半数 build 已多派 2–4 军队 food，即攻城（其余十分钟后抵达它）。
 
 ## Countering：伤害表，从它侦察到的东西读
@@ -1892,7 +1905,7 @@ Tower**（`countDone(WATCH_TOWER) − count(ARCANE_TOWER)`）。没有 Cannon To
 发行，且每个 id 只在 `AiPlayer.techMeets` 说它的 `Requires` 满足时 —— 于是一个 tier-1 基地
 现在买 Arcane Tower、Lumber Mill 落地时买 Guard Towers。基础行不变、以折叠计数问
 （一座 Guard Tower 对 `TownCount` *是* Scout Tower），于是一次升级绝不让它再要另一座
-Scout Tower。钉在 [`tools/ai-plus-ladder-test.cjs`](../../tools/ai-plus-ladder-test.cjs)。
+Scout Tower。钉在 [`tools/tests/ai-plus-ladder-test.cjs`](../../tools/tests/ai-plus-ladder-test.cjs)。
 
 ### Normal 和 Insane 至少一座塔
 
@@ -1999,7 +2012,7 @@ Archer**、一个 Normal **orc 不训练 Grunt**，而不死 —— 被报为没
 因为在那个状态下它们是让场地空着的东西、而非关于它的纪律。在一局 stock 游戏里它不可达，
 而那正是它的要点。
 
-`tools/ai-plus-plan-test.cjs` 钉住全部：每个种族每个 build 在 tier 1 只站一座大厅和一座兵营
+`tools/tests/ai-plus-plan-test.cjs` 钉住全部：每个种族每个 build 在 tier 1 只站一座大厅和一座兵营
 时都有东西可训练、兜底是正确的单位、它只在 mix 为空时被提供、且从没有东西在没有生产者立起
 时被要。
 
@@ -2031,7 +2044,7 @@ Archer**、一个 Normal **orc 不训练 Grunt**，而不死 —— 被报为没
 的建筑，在那个 pass 被从 `trainUnits` 里把住。它花一个工人几秒。没有它，一个 computer 只要
 还想要工人就停在 tier 1 —— 而按 MINE 数的 `PlusProfile.workers` 下，那是一场扩张对局的大半。
 
-钉在 [`tools/ai-build-cost-test.cjs`](../../tools/ai-build-cost-test.cjs)。
+钉在 [`tools/tests/ai-build-cost-test.cjs`](../../tools/tests/ai-build-cost-test.cjs)。
 
 ### ……而且没有东西永远暂停阶梯
 
@@ -2132,8 +2145,8 @@ pass 都不可见、且理应如此：`applyHarvest` 把它算作已在岗（每
 同一份报告 sim 那侧是矿的单工人 latch，它现在点名其持有者（`SimMine.busyBy`）并由每个会等
 它的矿工核对（`mineLatchStale`），且一个被 Stop 或传送从采集上拿走的工人先被弹出竖井 ——
 一个没人持有的 latch 曾把整班人永远 park 在入口。Headless 钉在
-[`tools/ai-mine-watchdog-test.cjs`](../../tools/ai-mine-watchdog-test.cjs) 和
-[`tools/sim-harvest-test.cjs`](../../tools/sim-harvest-test.cjs) 里的 latch 检查。
+[`tools/tests/ai-mine-watchdog-test.cjs`](../../tools/tests/ai-mine-watchdog-test.cjs) 和
+[`tools/tests/sim-harvest-test.cjs`](../../tools/tests/sim-harvest-test.cjs) 里的 latch 检查。
 
 ### 它修理，且大厅压过一切
 
@@ -2176,7 +2189,7 @@ Footman（`pullPass`）时关，因为该姿态花他 30 % 移动速度。
 于是两者都永不能造一座。它除此之外还是循环：一座建筑一次训练一个东西（`AiPlayer.trainUnits`），
 于是一座 Barracks 无论玩家多有钱最多每三十秒一个 Grunt，而"先拿到大军队，再买第二座
 Barracks"说的是"一旦不再需要就买一座"。Headless 量到
-（[`tools/ai-plus-ladder-test.cjs`](../../tools/ai-plus-ladder-test.cjs)）：十分钟时每个种族的
+（[`tools/tests/ai-plus-ladder-test.cjs`](../../tools/tests/ai-plus-ladder-test.cjs)）：十分钟时每个种族的
 一个 Normal computer 带着数千未花金子和一小把士兵。
 
 金子阈值是文件自己的 800（`PlusProfile.factoryGold`）；去掉的是与它 AND 的军队子句。
@@ -2210,7 +2223,7 @@ another soldier" 漏、从单独一行内部抵达。
 立起、难度被允许 tech。那两个数是说两次的一个数：计划坚持在 tech 前 *having* 的军队就是它
 *在* tech 时满足于把住的军队。大厅落地那一刻把住结束，`CORE_ARMY_PER_TIER` 接手。
 
-十分钟 headless 量过（`tools/ai-plus-ladder-test.cjs`，现在打印第二座大厅和 build 自己的
+十分钟 headless 量过（`tools/tests/ai-plus-ladder-test.cjs`，现在打印第二座大厅和 build 自己的
 tier-2 生产者何时升），带下面人类的种族时钟：
 
 | 种族 | tier-2 大厅立起，之前 | 之后 |
@@ -2251,7 +2264,7 @@ very important and must be sought after."*
 
 合起来：Keep 在 **336–379 s** 而非 442–487 落地、第一座 Arcane Sanctum 在
 **426–468 s** 而非 552–581，而人类现在是四个种族里**第一个**到第二 tier 的、而非最后。
-`tools/ai-plus-ladder-test.cjs` 钉住两者。
+`tools/tests/ai-plus-ladder-test.cjs` 钉住两者。
 
 ### 不死的木头出自它的军队
 
@@ -2259,8 +2272,7 @@ very important and must be sought after."*
 战士，那波在被训练的那一刻认领每个 ghoul。`captainHeld` 随后把 `applyHarvest` 挡在它外面，
 而一个不死 Computer+ **整局不砍一根木头**。它是唯一一个木头出自其军队的种族，而它得说出来。
 
-规则中 BANK 的那一半和它的两个数都是暴雪的 —— undead.ai 205–219，移植在
-[`src/ai/undead.ts`](../../src/ai/undead.ts) 的 `UNDEAD_AI.waveGate`：*森林留 10 个伐木工
+规则中 BANK 的那一半和它的两个数都是暴雪的 —— `Scripts\undead.ai` 205-219：*森林留 10 个伐木工
 减银行每 120 木一个，其余全去进攻。* 它自我调节，那正是整条拿走而非挑一个常量的价值：
 到 1200 木站着时每个 ghoul 都打。`recruit` 对一个数陈述两个方向，于是一个变短的班组把
 ghouls 从那波**拿回**（最新的先）而非只是拒绝再加。
@@ -2373,7 +2385,7 @@ gold mine, rendering the expansion useless."* 它正是那样做、而它建立�
 * **扩张以它 FOUNDED。** `expand` 把 `table.mineBuilding ?? table.halls[0]` 传给
   `basicExpansion`，那是 `undead.ai` 自己说了四遍的规则 —— 它每个扩张点都读
   `ai.basicExpansion(mines < N, UNDEAD_MINE)`、从不读 Necropolis
-  （undead.ai 179/215/302/322，移植在 [`src/ai/undead.ts`](../../src/ai/undead.ts)）。
+  （undead.ai 179/215/302/322）。
   那也免费定下次序：`startExpansion` 调 `nextExpansion()` —— 它 *registers* 镇 ——
   在它问那行付不付得起之前，于是镇从那 pass 起存在、`mineBuildings` 在阶梯顶部捡起它、
   不管那一秒 225/210 是否付得起；
@@ -2475,7 +2487,7 @@ hero that doesn't have one and has an empty inventory slot"*。购物者是站�
 （`potionKind` —— heal：`healSelf`/`healOther`/`replenish`；mana：`mana`/`manaRegen`；
 一卷 Scroll of Healing 是军队的、两者都不是）的英雄把它的 LAST 一瓶递给 `SHARE_REACH`
 （1500）内、没有那一类且有空格的英雄（`potionHandover`，纯的、钉在
-tools/ai-plus-items-test.cjs）。它是 sim 自己的 `giveitem` —— 给予者走进 `GiveItemRange`
+tools/tests/ai-plus-items-test.cjs）。它是 sim 自己的 `giveitem` —— 给予者走进 `GiveItemRange`
 —— 于是只给我们 OWN 的英雄、如游戏里，且绝不在任一英雄在一场架中时（`underFire`）：
 那次走替换给予者当时在做的无论什么。
 
@@ -2535,7 +2547,7 @@ necromancers"*。每个不死 tier-3 build 是两条路线之一、按座经 `th
 计数，而施法者路线把它的 Necromancers 和 Banshees 留在 mix 之外直到那时、之后给它们加权
 （`fiendcasters`、`ghoulcasters`、`abomcasters`）。那个把住是 `waitFor`，现在它把一个等待
 单位从 LEAD 行以及 mix 里丢出去（plan.ts `waiting`），于是 Boneyard 也不在它被想要之前立起。
-钉在 tools/ai-plus-plan-test.cjs。
+钉在 tools/tests/ai-plus-plan-test.cjs。
 
 ### Moon Wells：井必须被 ARMED
 
@@ -3017,14 +3029,14 @@ HEAL 时给它，否则给它的第一个 autocast（`autocastSlot`），且只�
 Inner Fire 是一个 `buff`，于是在一场架里落在军队上。开发者的：
 *"make Computer+ AI use inner fire manually and leave auto cast on heal"*。
 一次手按挨着一个 heal 槽为治疗保留 `SLOT_HEAL_RESERVE`（四分之一条槽）。
-Easy 没有 `buff` role，于是一个 Easy Priest 干脆治疗。钉在 tools/ai-plus-casting-test.cjs。
+Easy 没有 `buff` role，于是一个 Easy Priest 干脆治疗。钉在 tools/tests/ai-plus-casting-test.cjs。
 
 "Priest 从不治疗" 的另一半是 SIM：一个带着 MOVE 的单位 autocast 是关的
 （正确地 —— Liquipedia 的 Autocast 页），而一个被派向一个点的组以前让它外环永远 PARKED
 在那道 move 上、等中间的格子。一道已走到其目标处人群那么远的 move 现在以 stop END
 （`holdOrGiveUp`，`CROWD_ARRIVE` = 8 格；开发者：*"move commands turn to simple stop
 command … in the original game"*），于是集结点是一团自动获取并 autocast 的停下单位。
-钉在 tools/sim-move-crowd-test.cjs（之前 18 个 Footmen 里 13 个仍 "moving"）。
+钉在 tools/tests/sim-move-crowd-test.cjs（之前 18 个 Footmen 里 13 个仍 "moving"）。
 
 ### Insane 用它的驱散 FIRST 杀召唤物
 
@@ -3043,7 +3055,7 @@ Abolish Magic `DataB`（300）、Devour Magic `DataE`（160）。一个单体驱
 召唤物上、否则射程内最大的；一个范围的落在抓到最多敌方召唤物生命处、且绝不在会抓到同样多
 我们自己处。施法者可以走过射程 `DISPEL_REACH`（250）去够一个 —— 一小步，
 不是为一个 Spirit Wolf 把 Priest 行军到军队前面。合法性仍是点击的（`castUseError` /
-`castError`）。钉在 tools/ai-plus-casting-test.cjs。
+`castError`）。钉在 tools/tests/ai-plus-casting-test.cjs。
 
 ### 一场架得配得上那些魔法
 
@@ -3073,7 +3085,7 @@ once per creep camp)"*。在 roll 下多数营地从没见过它、而一个掷 
 在一场 CREEP 架（触及内没有敌对 player 身体）里不为它问 roll、而那一按随后被花掉：
 每营地每施法者一次，以最近 creep 被放置于的营地记住（`CastCtx.campKey`，
 `AiPlayer.campAt` 的 centre）。它仍需要圈里的 quorum，于是它带着营地围在英雄身边落地。
-对一个玩家什么都不变。钉在 `tools/ai-plus-casting-test.cjs`。
+对一个玩家什么都不变。钉在 `tools/tests/ai-plus-casting-test.cjs`。
 
 **Death Coil 需要那条规则说两次**，而那是其中的陷阱。`AUdc` 在阶梯上被评 `heal`（见下），
 而一个治疗从不被延迟 —— 于是 `ready` 里的门看不见它。同一个测试因此在 `pickTarget`
@@ -3249,7 +3261,7 @@ clarity 而四样一样都不用。
 那正是 [`docs/items.md`](../items.md) 自己的头条例子。`regenUse` 以 sim 在按钮被按时所已
 用的方式、从行本身把它们拆开：`Area1` > 0 是一个范围治疗、`Rng1` > 0 是一个你指向某人的，
 两者都不是则意味着饮用者 —— 由 `DataA`/`DataB` 说那口喝的是生命还是魔法。
-`tools/ai-plus-items-test.cjs` 里的测试桩曾编码同一个错误（`code` 设成 alias），
+`tools/tests/ai-plus-items-test.cjs` 里的测试桩曾编码同一个错误（`code` 设成 alias），
 那正是它全程通过的原因；它现在带真实的对。
 
 #### 一个再生物品从不在一场架里被花掉
@@ -3443,7 +3455,7 @@ one priority after they use their scroll of town portal!"* 两条分开的规则
   或一瓶加一件从 creep 身上捡的东西，在那时 `shopper` 根本不返回任何人、AI 带着仍在
   银行里的金子余下对局停止购物。所以 `shop` 现在先问**买什么**再问**谁去取**，
   而一张 Town Portal 豁免上限：一个空*槽* 是唯一可拦它的东西。别的不豁免 ——
-  该控制钉在 `tools/ai-plus-items-test.cjs`。
+  该控制钉在 `tools/tests/ai-plus-items-test.cjs`。
 * **……而它仍被从 SURPLUS 里买。** 上面两者落地后又报：它 *"is still not re-buying Scroll
   of Town Portal when able to / is available. it does sometimes but not very often."*
   在清单上第一没用、而那行付不起时，算术刺眼 —— 卷轴是 **350 金**
@@ -3836,7 +3848,7 @@ Mirror Image 花魔法且会回来），images 走进去 `VANGUARD_LEAD` 而军�
 * **它不许 see-saw。** `PULL_BACK_AGAIN` 是开发者的 "some sort of internal unit timer"。
   一个在杆下一丝处被释放的单位紧接下一 pass 又想被拉，而一条没有记忆的规则是一个在
   余下战斗里走进走出线、而非在其中打的士兵。`pullDue` 是纯的、且两个方向由
-  `tools/ai-plus-army-test.cjs` 钉住 —— FALSE 那个最要紧、如这里一贯。
+  `tools/tests/ai-plus-army-test.cjs` 钉住 —— FALSE 那个最要紧、如这里一贯。
 
 **它去哪从 ARMY 量、而非从单位自己的脚**（`pullBackSpot`，也纯、也钉）。
 那是让它成为 *在其主人军队后面* 而非仅仅 *远离敌人* 的东西：一个已冲到前面的士兵一路走回
@@ -3862,14 +3874,14 @@ Mirror Image 花魔法且会回来），images 走进去 `VANGUARD_LEAD` 而军�
   15 % 与 25 % 拉出杆之间一个远程单位仍只被走到线后、再直接回去，
   同一份报告称那没问题。
 * **一个 MELEE HERO 挥向它 REACH 得到的**（`meleeHeroReach`、`meleeHeroPick` ——
-  纯、钉在 `tools/ai-plus-army-test.cjs`）。报告：近战英雄穿过线走向组集火的 Priest、
+  纯、钉在 `tools/tests/ai-plus-army-test.cjs`）。报告：近战英雄穿过线走向组集火的 Priest、
   把伤害丢在路上。在 `commit` 里、组集火之前：仅当集火本身在英雄 `range` +
   `MELEE_REACH`（48）之内才取它；否则按 `reachValue`（targeting.ts —— 触及内施法者 2.5、
   远程 1.6、近战 1、一个英雄按 `bodyValue` 的 kill 爬升、全 × 多伤）取该触及内最好的身体，
   保留它已在挥的除非最好的以 `MELEE_SWAP`（1.35）胜过它；且触及内什么都没有时取最便宜的
   WALK（距离除以 `reachValue`、施法者按其所是的远程身体定价、健康英雄上的 anti-chase 规则）。
 * **一个 RANGED 单位先补掉受伤的**（`finishWounded`、`finishPick` ——
-  纯、钉在 `tools/ai-plus-army-test.cjs`）。开发者的：*"focus down targets with low health
+  纯、钉在 `tools/tests/ai-plus-army-test.cjs`）。开发者的：*"focus down targets with low health
   first (if directly in range)"*。在 `commit` 里、组集火之前，每个远程士兵与远程英雄射
   其自己射程（+`FINISH_REACH`，32 —— 它从不为它走一步）内、低于 `FINISH_HP`（35 %）、
   生命 FEWEST、在我们自己眼下且它武器可触及的敌方身体。这一 pass 许诺的打击被计数
@@ -3896,7 +3908,7 @@ base and heal sometimes."* `healTrip` / `healTripStep`：一个低于 `HEAL_TRIP
 它是普通的 `retreating` 走、但不是一场输架：`itemCtx.losing` 对它 false
 （不读 Town Portal 去省那次走）、且它在 HERO 到 `HEAL_TRIP_DONE`（80 %）时结束、
 而非在军队的 pooled 生命上、或 `HEAL_TRIP_PATIENCE`（90 秒）后。
-钉在 tools/ai-plus-army-test.cjs。
+钉在 tools/tests/ai-plus-army-test.cjs。
 
 ### 伤员，以及他们在哪治
 
@@ -4241,7 +4253,7 @@ clauses 2、3 和 5 要有谁站在基地、clause 4 要里面有一个敌方**�
 dwell 只为付一个从未输掉的局面、而一局已定的半分钟是谁都不想玩的半分钟。
 
 这些数没有一个是 Warcraft III 的 —— 安装里没有东西描述一个会认输的 AI ——
-于是它们是我们的，且 `tools/ai-plus-concede-test.cjs` 钉住两个方向。
+于是它们是我们的，且 `tools/tests/ai-plus-concede-test.cjs` 钉住两个方向。
 "玩下去" 那一半是要紧的半：一个认输一局它仍能玩的 AI 比一个从不认输的更糟。
 
 离开是 `EVENT_PLAYER_LEAVE`、在地图自己的脚本上抛：
@@ -4445,7 +4457,7 @@ melee 地图。在一张从没注册该事件的地图上认输仍被说、AI �
 一个没人叫它去防守的基地。
 
 没有那个次序，两个 computer 余下对局会回答彼此的回答，那正是为什么
-`tools/ai-plus-teamchat-test.cjs` 把本文件自己的词汇跑过它自己的 parser、
+`tools/tests/ai-plus-teamchat-test.cjs` 把本文件自己的词汇跑过它自己的 parser、
 并要求没有一条回答读成一次呼叫。
 
 一次呼叫只在它 **addressed to this computer** 时被行动（`deliverChat` 已算出的收件人清单
@@ -4633,7 +4645,7 @@ LAN 游戏大厅保留经典三个。它没有 Advanced Options 面板、且选�
 后者丢掉加载的 tech tree 缺的每个 id（第四英雄、种族商店、Spell Breakers、
 Batriders…）并在 RoC 自己的 `Requires` 那么说处把一个单位往上挪一 tier
 （Wind Rider → Fortress、Gargoyle → Black Citadel）。
-`tools/ai-plus-ladder-test.cjs` 以 `OW3_EDITION=roc` 在 RoC 数据上跑阶梯。
+`tools/tests/ai-plus-ladder-test.cjs` 以 `OW3_EDITION=roc` 在 RoC 数据上跑阶梯。
 orc 在那里没有 `antiAir` 行：Batrider 不存在、而 Wind Rider 是 tier 3。
 
 ### 治疗药水：像卷轴一样买，按一条带喝
@@ -4744,7 +4756,7 @@ Potion of Healing 像 Town Portal 一样也是 **ESSENTIAL**。它从整份 purs
   第三座大厅立起（前 → 后）：人类 never/12:35 → 9:29–9:31，
   orc never/12:29 → 9:12–10:04（Head Hunter rush 11:10、从它被把住的 Keep），
   不死 never → 10:46–12:09，暗夜精灵 11:22–12:27 → 9:23–9:30。
-  `tools/ai-plus-ladder-test.cjs` 把 rush 钉在第二座后 5½ 分钟内的第三座大厅。
+  `tools/tests/ai-plus-ladder-test.cjs` 把 rush 钉在第二座后 5½ 分钟内的第三座大厅。
 - **orc 的 tier 3 是 Taurens、Berserkers 和 Shamans**（`taurens`，每个 orc tier-2 build
   现在都长进它）—— 开发者的标准：*"Taurens along with Berserkers and Shamans using
   Bloodlust on both"*。Berserkers 是 mix 的 Head Hunter 行：`[Robk]` 把每个 `ohun`

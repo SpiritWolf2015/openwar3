@@ -475,7 +475,8 @@ profile 读出（见上一节）、
 | `war3mapMap.blp` | 渲染出的**小地图**图像（BLP） | `map.ts`（预览） |
 | `war3mapMap.b00` | 小地图图像的一份 mip/变体 | —— |
 | `war3map.mmp` | **菜单小地图**：画在大厅预览上的起始位置与图标位置 | —— |
-| `war3mapPreview.tga` / `war3mapMap.tga` | 加载界面 / 地形预览图 | —— |
+| `war3mapMap.tga` | 作者自己的小地图画；一张地图两者都有时游戏显示它**而不是** `.blp` | `mapInfo.ts`（`minimapPicture`） |
+| `war3mapPreview.tga` | 加载界面 / 大厅预览图 | `mapInfo.ts` |
 
 **一张地图的贴图调色板点名
 `TerrainArt\Terrain.slk` 的行，

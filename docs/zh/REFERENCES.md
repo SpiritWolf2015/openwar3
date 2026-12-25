@@ -133,7 +133,8 @@ disjoint Storm Bolt 的原因。
 reaches the target"，
 即它白白到达；
 **我们刻意偏离、改为 disjoint 它**
-（开发者的决定，2026-09-01），
+（开发者的决定，2026-09-01；
+唯独一张 NET 会落下，`docs/everything-about.md`），
 因为一次到达还携带法球、Liquid Fire、
 Pillage、line spill 和一枚法术导弹的整个效果，
 而其中没有一样可以到达一个不可触碰的单位。
@@ -152,7 +153,7 @@ hive [thread 53615](https://www.hiveworkshop.com/threads/range-motion-buffer.536
 这里也没发明一个。
 实现为 `src/sim/world.ts` 的
 `missileDisjointed`
-（`tools/sim-missile-disjoint-test.cjs`）。
+（`tools/tests/sim-missile-disjoint-test.cjs`）。
 
 **无敌会抹掉状态效果，而 Mirror Image 连那个也抹。**
 三条看着一样、其实不同的规则
@@ -181,7 +182,7 @@ Mirror Image which dispels even such effects."*
 那一页也正是 **Wisp Detonate**
 被记为唯一能触及无敌单位的驱散之处。
 实现在 `src/sim/world.ts`
-（`tools/sim-invulnerability-test.cjs`）。
+（`tools/tests/sim-invulnerability-test.cjs`）。
 
 **[warcraft3.info](https://warcraft3.info/) 文章**
 是另一份扎实的引擎行为来源。
@@ -463,5 +464,6 @@ MPQ 是给 parser 的。
 |---|---|---|
 | [**JASS Manual** (jass.sourceforge.net/doc)](https://jass.sourceforge.net/doc/) | 一份半形式化的非官方**语言参考** —— 全局声明、类型（数组、转换）、函数、语句、表达式，以及一份**形式化 BNF 语法**，外加一个 API 浏览器 | 我们 `lexer.ts`/`parser.ts`（§7.0）的精确规范：语法边角、数组大小上限（1024）、类型强制规则、运算符/优先级怪癖。明确**不是**初学者教程。非官方 —— 任何关于解释器行为的主张都要与游戏里跑着的真实脚本交叉核对 |
 | [**Jassbot** (lep.nrw/jassbot)](https://lep.nrw/jassbot/) | 一个架在 JASS2 标准 API 上的 **Hoogle 式搜索引擎** —— 索引 `common.j`、`blizzard.j`、`common.ai`；按名字*或按类型签名*（`takes handle returns integer`）搜 | 实现 `natives/` 时快速查 native/BJ —— 按名字找一个 native，或发现某个形状的全部函数。也有 CLI + GitHub 上的开放数据集。它索引的是**某个**补丁的脚本、未必是我们的 —— 依赖其签名前先与我们已挂载的安装核对 |
+| [**"Game & Editor — Facts Megathread"**（hiveworkshop 375905）](https://www.hiveworkshop.com/threads/375905/)，mdl 作 | 一百多条关于 native、命令、事件、伤害、UI 和编辑器的短结论，每一条都**在运行中的游戏里量过**（Reforged 3.0.x），并注明所见版本 | 我们手上关于一个 native 在*调用内部*做了什么的最好来源。**它重新编过号**：从 69 条扩到 108 条时（2026-12-19）改了号，所以这里不带编号的引用用的是旧编号，后面的会说"108-fact 编号"。它是 Reforged 的，凡 1.30.4 自己的数据与之相左处，以数据为准。最后核对 2026-12-22，对着 12 月 20 日的编辑 |
 | [**thehelper.net "JASS: Basic Tutorial"** (view=25715)](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php?view=25715) | 一份**初学者教程** —— 函数调用、局部/全局变量（`udg_` 全局前缀、`bj_`/`gg_` 惯例）、自定义函数、注释（`//`）、运算符 | 用来认清手写与 GUI 编译出的地图脚本实际长什么样（我们将在 `war3map.j` 里遇到的变量命名惯例），不是规范。深度上让位给上面的 JASS Manual |
 | [**thehelper.net World Editor / Triggers tutorials**](https://world-editor-tutorials.thehelper.net/triggers.php) —— [教程索引](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php) · [FAQ](https://world-editor-tutorials.thehelper.net/faq.php) | 最完整的 **GUI 触发器*语义***目录 —— 每个 Event / Condition / Action 实际做什么（浮动文字、区域、单位组、等待、镜头、过场），即我们的解释器所跑 native 的人间含义 | 触发器工作（[`triggers.md`](../triggers.md)、议题 #33）在*行为*上倚靠的参考：当一个 native 的职责从 `common.j` 看不出来时，这里解释对应 GUI 动作本该做什么。较老的页假设经典 WE；我们所镜像的是*效果*、与真实脚本 + 游戏交叉核对。普通抓取被挡时带真实浏览器 `User-Agent` 取 |
