@@ -2,7 +2,7 @@
 
 [English](../phase7-triggers-jass-plan.md) | 简体中文
 
-> **状态与进度：** 见 **[`triggers.md`](../triggers.md)**
+> **状态与进度：** 见 **[`triggers.md`](triggers.md)**
 > —— 活的跟踪表（议题 #33）。
 > 目前 lexer/parser（7.0）、解释器 + `config()`（7.1）、
 > 以及 `CreateUnit`/`CreateAllUnits` 启动（7.2，无头）
@@ -17,7 +17,7 @@
 —— 而非我们的硬编码对战名册。
 这是"理解并翻译触发器"那份工作；
 melee/custom *分类*（Phase 6.5）已完成
-—— 见 [`wc3-data-formats.md`](../wc3-data-formats.md)
+—— 见 [`wc3-data-formats.md`](wc3-data-formats.md)
 和 `src/world/mapKind.ts`/`triggers.ts`。
 
 两颗北极星，按顺序：

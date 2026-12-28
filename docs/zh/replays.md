@@ -559,7 +559,7 @@ Local Storage ——
   在任意回放上**右键**
   弹出 "Open file location" 旁的
   同一个 Delete
-  （[`context-menu.md`](../context-menu.md)），
+  （[`context-menu.md`](context-menu.md)），
   而不选中该行。
 
 ## 看一份
@@ -946,5 +946,5 @@ Android 应用里一局单人对局不被记录：
 而落在两次切片之间的一个输入
 在一个回放能把它放回去的步里
 没有位置
-（[`android.md`](../android.md)，
+（[`android.md`](android.md)，
 "手机上的性能"）。

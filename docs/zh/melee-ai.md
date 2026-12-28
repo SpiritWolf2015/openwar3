@@ -10,7 +10,7 @@
 > OpenWar3 不带任何 `.ai` 文件的拷贝或翻译。
 > OpenWar3 自己的第二个
 > —— 由 Advanced Options 里一个复选框入座的 Computer+
-> —— 是 [`computer-plus.md`](../computer-plus.md)。
+> —— 是 [`computer-plus.md`](computer-plus.md)。
 > 两者共用 `aiPlayer.ts`（库与 native）、别无其他；
 > 一个座位恰在其中一个里，
 > 且 `src/ai/*.ts` 里没有东西 import 自 `src/ai/plus/`。
@@ -373,7 +373,7 @@ call SetPeonsRepair(true)          // common.ai 792, StandardAI 内
 那个界正是为什么
 `EXPANSION_HALL_RANGE` 是 460：
 一棵种得比那更远离矿的 Tree of Life
-永不能缠上它。见 [`night-elf.md`](../night-elf.md)。
+永不能缠上它。见 [`night-elf.md`](night-elf.md)。
 
 ## Captain
 
@@ -529,7 +529,7 @@ orc.ai 10、elf.ai 10、undead.ai 6），
 由 `SetHeroLevels` 花掉），
 随后对使用它什么也不说。
 施法是引擎的：
-[`tinkerworx-repos.md`](../reverse-engineering/tinkerworx-repos.md)
+[`tinkerworx-repos.md`](reverse-engineering/tinkerworx-repos.md)
 把它记为一个挂在 `CUnit` 上、
 与 `attackAbility`/`moveAbility`/
 `buildAbility` 并排的

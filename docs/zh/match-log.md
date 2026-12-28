@@ -13,7 +13,7 @@
 | | 文件落在哪 |
 |---|---|
 | 桌面应用（发行版） | OpenWar3 自己数据目录里的 `.logs/`，与 `settings.json` 并排（Linux 上 `~/.config/openwar3/.logs/`，Windows 上 `%APPDATA%\openwar3\.logs\`；浏览器引擎的文件在其下的 `Chromium/` 里，electron/dataDir.mjs） |
-| `pnpm dev` | 仓库自己的 `.logs/`（gitignored），与可选开启的 perf 记录器的会话并排（[perf-logging.md](../perf-logging.md)） |
+| `pnpm dev` | 仓库自己的 `.logs/`（gitignored），与可选开启的 perf 记录器的会话并排（[perf-logging.md](perf-logging.md)） |
 | 纯 web 构建 | 哪儿都不写 —— 页面没有磁盘 |
 
 文件名：`<本地日期>_<时间>_<地图>.log`，

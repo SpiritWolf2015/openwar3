@@ -5,7 +5,7 @@
 这是一份给**有 computer use**（能看桌面、能点）的 agent 用的 runbook，
 把一份 `.w3g` 在没人碰键盘的情况下变成一份 `.w3ga`。
 `.w3ga` 是什么、以及这里点名的工具，
-都在 [`docs/w3ga.md`](../w3ga.md)。先读那份。
+都在 [`docs/w3ga.md`](w3ga.md)。先读那份。
 
 **状态：2026-12-20 由一个 agent 端到端跑通**，
 用 [computer-use-linux](https://github.com/agent-sh/computer-use-linux)，

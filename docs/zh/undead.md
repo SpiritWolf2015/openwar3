@@ -3,7 +3,7 @@
 [English](../undead.md) | 简体中文
 
 暗夜精灵与另外三个种族玩的是不同的经济游戏
-（[`night-elf.md`](../night-elf.md)）。
+（[`night-elf.md`](night-elf.md)）。
 **不死族**玩的又是一种不同的游戏，
 而两者不是同一种差别：
 暗夜精灵的关乎*工人在哪*
@@ -790,11 +790,11 @@ CANCEL 把 Acolyte 按它进去时
   Obsidian Statue 一族的生命与蓝行，
   没有原生单位带着
   —— 在
-  [`abilities-audit.md`](../abilities-audit.md)
+  [`abilities-audit.md`](abilities-audit.md)
   里仍是 `todo`。
   这份清单过去点名的其余一切都完成了：
   Nerubian Tower 的 Frost Attack
-  （一个 orb，[`orbs.md`](../orbs.md)）、
+  （一个 orb，[`orbs.md`](orbs.md)）、
   Banshee 的三个、
   Raise Dead、Meat Wagon 的尸体、
   Graveyard 的、
@@ -889,7 +889,7 @@ CANCEL 把 Acolyte 按它进去时
 把它们分开，
 也是 `ComputerPlusAi.statuePass`
 所做的（生命给第一尊
-—— 见 [`computer-plus.md`](../computer-plus.md)）。
+—— 见 [`computer-plus.md`](computer-plus.md)）。
 
 这也是为什么它们**本来就不能**同时开：
 **一个单位有**一个**自动施法槽**，

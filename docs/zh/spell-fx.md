@@ -12,8 +12,8 @@ WC3 有**五套独立的呈现机制**，
 以及各自的数据住在哪。
 
 这里一切都对照真实游戏数据核对过；
-归档布局见 [`REFERENCES.md`](../REFERENCES.md)，
-各表见 [`wc3-data-formats.md`](../wc3-data-formats.md)。
+归档布局见 [`REFERENCES.md`](REFERENCES.md)，
+各表见 [`wc3-data-formats.md`](wc3-data-formats.md)。
 
 | | 是什么 | 数据 | 代码 |
 |---|---|---|---|
@@ -622,7 +622,7 @@ Chimaera 的闪电攻击和 Drains
 以及一条 BirthTime / PauseTime / Decay
 的 alpha 包络，
 那**就是**该特效的整个生命。
-见 [`wc3-data-formats.md`](../wc3-data-formats.md)
+见 [`wc3-data-formats.md`](wc3-data-formats.md)
 的 `ubersplats` 注记。
 
 ## 5. Sound
@@ -856,9 +856,9 @@ Birth → Stand → Death），
 
 ## 参见
 
-* [`wc3-data-formats.md`](../wc3-data-formats.md)
+* [`wc3-data-formats.md`](wc3-data-formats.md)
   —— 每张表在哪
-* [`illusions.md`](../illusions.md)
+* [`illusions.md`](illusions.md)
   —— 一整个法术的规则都关于它**显示**什么
 * `src/data/lightning.ts`、
   `src/render/lightningOverlay.ts`、

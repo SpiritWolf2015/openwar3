@@ -406,10 +406,10 @@ Liquipedia 记载了三个
 
 ## 参见
 
-* [`docs/spell-fx.md`](../spell-fx.md)
+* [`docs/spell-fx.md`](spell-fx.md)
   —— 五种呈现机制，
   以及为什么 buff 的美术活在 buff 行上
   而非技能上
-* [`docs/wc3-data-formats.md`](../wc3-data-formats.md)
+* [`docs/wc3-data-formats.md`](wc3-data-formats.md)
   —— 各张表在哪，以及 `AbilityMetaData`
   如何给 `DataA..I` 列命名

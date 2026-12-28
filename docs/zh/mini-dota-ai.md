@@ -135,4 +135,4 @@ Melee Initialization 的地图
 ## 这张地图向引擎要了什么
 
 全是通用项、没有一条键在这张地图上
-—— [map-compatibility.md](../map-compatibility.md) "Mini Dota"。
+—— [map-compatibility.md](map-compatibility.md) "Mini Dota"。

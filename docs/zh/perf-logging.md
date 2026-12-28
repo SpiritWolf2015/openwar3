@@ -49,7 +49,7 @@ CLI 是给那些**没有**干净结束的会话
 —— 且像其中每个文件一样，
 三天后被 MATCH LOG 的写入方清扫，
 后者共用这个文件夹
-（[match-log.md](../match-log.md)：
+（[match-log.md](match-log.md)：
 每局对局、dev 与发行版，
 都写一份可读的、发生了什么的
 `.log`、始终开启）。

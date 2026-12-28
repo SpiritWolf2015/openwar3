@@ -77,7 +77,7 @@ mdx-m3-viewer 的 w3i 读取器止于 v31。**v32 追加两个 int，v33 再追�
 | v32 | `max_cam_distance` | — | |
 | v33 | `min_cam_distance` | — | |
 
-最后三个是地图自己的镜头距离，读出来后该归到 [`docs/camera.md`](../camera.md) 旁边，而不是塞进
+最后三个是地图自己的镜头距离，读出来后该归到 [`docs/camera.md`](camera.md) 旁边，而不是塞进
 临时字段。
 
 今天这次抛错要付的代价：
@@ -1201,7 +1201,7 @@ Log 按钮成它自己的一列圆按钮 —— 而且它也 READS 控制台：�
 - **额外一次 `GetLocalPlayer` 遍里的 frame setter 抵达了这块屏幕。** 解释器为每个其它观者重跑一次
   local-player 块、拒绝世界写（`Runtime.presentationOnly`）；frame 模型是这台机器的屏幕，于是在那里
   setter 写那个玩家自己的拷贝（宿主为他们留着一份），此外什么都不写
-  （[multiplayer.md](../multiplayer.md)，"The map's screen"）。没有它，一个按玩家搭一次、在
+  （[multiplayer.md](multiplayer.md)，"The map's screen"）。没有它，一个按玩家搭一次、在
   `if Player(i) == GetLocalPlayer()` 里显示的 HUD 会把六份拷贝叠在一起画。
 - **SIMPLEBUTTON 的内联 `Texture` / `String` 块从未被画** —— 只有四个具名的表面模板被画。一个
   脚本在那个子代上设美术的自定义按钮什么都没有。
@@ -1409,9 +1409,9 @@ HeroSelector、HeroInfo 和 TeamViewer，许多地图共用的库。它们要的
 * **`BlzGetAbility…Tooltip` 收的是 "Unit/Item/Ability/Tech Codes"**（jassdoc），其 `<ID,Field>`
   引用回来时已填好。英雄自己的文字按 unit id 问。
 * **一个谁都没有的 id 的 `GetObjectName` 是 `""`。** HeroSelector 在提供一个英雄之前正好问这个。
-  地图的第 25 个是 Forsaken Paladin，这里不存在（[patches.md](../patches.md)）；以原始 id 回答时，
+  地图的第 25 个是 Forsaken Paladin，这里不存在（[patches.md](patches.md)）；以原始 id 回答时，
   他进了随机池，抽到他的玩家没有英雄。
-* **`GetLocalPlayer` 块里的一次查找不被拒绝**（[multiplayer.md](../multiplayer.md)，item 7b）。
+* **`GetLocalPlayer` 块里的一次查找不被拒绝**（[multiplayer.md](multiplayer.md)，item 7b）。
 
 * **base 表省略的武器槽。** 它的塔由 MAP 自己的单位编辑声明为有武装（在一个没有武器的类型上设
   Targets Allowed）。`declareSlots`（objectData.ts）按任何一次编辑所述、以任意顺序给槽装武器；
@@ -1421,7 +1421,7 @@ HeroSelector、HeroInfo 和 TeamViewer，许多地图共用的库。它们要的
   声明的每个槽、连空椅子也算，于是一场 3v3 在基地里多出四个英雄（`enumSlots`、
   `src/jass/natives/forces.ts`）。
 
-Computer+ 玩它，每个版本都玩（[mini-dota-ai.md](../mini-dota-ai.md)）。更老的版本要得更多：
+Computer+ 玩它，每个版本都玩（[mini-dota-ai.md](mini-dota-ai.md)）。更老的版本要得更多：
 
 * **一个零字节归档 entry 是空文件，不是缺失**（`vfs/mpq.ts`），而被清空的 `*Func.txt` 用它
   `*Strings.txt` 孪生所带的字符串回答（`vfs/mapTables.ts`）。
@@ -1577,7 +1577,7 @@ CLEAR，于是它们经 `startCustom` 进来，而 Computer+ 把它们当作 alt
 ## 陷阱
 
 * **改完 viewer 补丁后，重启 dev server 并且删掉 `node_modules/.vite`**，否则 Vite 供的是补丁前的
-  bundle、改动什么也没做。见 [`docs/lighting.md`](../lighting.md) 里那要花掉的一小时。
+  bundle、改动什么也没做。见 [`docs/lighting.md`](lighting.md) 里那要花掉的一小时。
 * **`pnpm patch-commit` 从 edit 目录重新生成 WHOLE patch，于是一个过期的 edit 目录会静默删掉
   hunk。** `node_modules/.pnpm_patches/mdx-m3-viewer@5.12.0` 可能早在之前的会话里就存在、且比 git
   里的 patch 文件更老 —— 从它提交会一声不响丢掉三个 Video-options hunk（`blp/texture.js`、
@@ -1602,7 +1602,7 @@ CLEAR，于是它们经 `startCustom` 进来，而 Computer+ 把它们当作 alt
   它们。
 * [HiveWE](https://github.com/stijnherfst/HiveWE) 的 `src/base/terrain.ixx`（w3e v12 corner 布局，
   确认一个从字节推出的读法）和 `src/base/map_info.ixx`（w3i v28/v31/v32/v33 字段名）。仅作交叉
-  核对 —— 见 [`REFERENCES.md`](../REFERENCES.md) 关于不要盲目建基于它。
+  核对 —— 见 [`REFERENCES.md`](REFERENCES.md) 关于不要盲目建基于它。
 * mdx-m3-viewer 自己的 `parsers/w3x/*` 和 `viewer/handlers/w3x/map.js`，`buildVersion`/`reforged`
   的混淆和宽容读取的先例都住在那里。
 * 安装自己的 `Scripts\common.j` 和 `Scripts\blizzard.j` —— 像每个别的资产那样在运行时读，绝不随包。

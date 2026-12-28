@@ -19,7 +19,7 @@
 | API reader | **done** | [`tools/replay-converter/observe.cjs`](../../tools/replay-converter/observe.cjs)：游戏的 Observer API，在 Linux 上经 Wine 的 shared section 读 |
 | recorder | **done** | [`tools/replay-converter/record.cjs`](../../tools/replay-converter/record.cjs)：围着真实游戏里一次回放的 `prepare` / `watch` / `restore` |
 | 格式 + reader | **done** | [`src/w3g/w3ga.ts`](../../src/w3g/w3ga.ts)：writer（快照 → 变化行）和 `parseW3ga` |
-| 无人值守录制 | **done** | [`docs/w3ga-recording-workflow.md`](../w3ga-recording-workflow.md)：一个有 computer use 的 agent 播这份录像 |
+| 无人值守录制 | **done** | [`docs/w3ga-recording-workflow.md`](w3ga-recording-workflow.md)：一个有 computer use 的 agent 播这份录像 |
 | 转换 | **done** | [`tools/replay-converter/convert.mjs`](../../tools/replay-converter/convert.mjs)：`.w3g` + `.w3ga` → `.o3r`，即被**引导**到原始状态（下）的重演 |
 
 ## 它从哪来：Observer API

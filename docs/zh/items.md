@@ -46,13 +46,13 @@ Scroll of Regeneration、
 （`pnpm sim:test`）核对。
 
 相关：攻击修饰物品见
-[`orbs.md`](../orbs.md)
+[`orbs.md`](orbs.md)
 （它们是自有一族规则的一家人、
 **不在**本文覆盖内）、
 Wand of Illusion 见
-[`illusions.md`](../illusions.md)、
+[`illusions.md`](illusions.md)、
 物品美术住在哪见
-[`spell-fx.md`](../spell-fx.md)。
+[`spell-fx.md`](spell-fx.md)。
 
 ## 进同一个派发器的三道门
 
@@ -298,7 +298,7 @@ Area1 = 0   →  仅使用者
 于是 `KNOWN_ABILITIES` 里每个 aim
 都从**物品的 Ubertip** 读出，
 恰如
-[`abilities-audit.md`](../abilities-audit.md)
+[`abilities-audit.md`](abilities-audit.md)
 对法术所要求的。
 
 `AIrg` 也是游戏里
@@ -468,7 +468,7 @@ audit 多年来称它已死、
 `+max mana` —— 确实叠，
 且在 `itemBonuses` 里求和。
 那个切分与 orbs 所做的相同；
-见 [`orbs.md`](../orbs.md)。）
+见 [`orbs.md`](orbs.md)。）
 
 同样的修复适用于**光环**：
 `auraSources`
@@ -1651,15 +1651,15 @@ Test of Balance 的 Smoke Bomb（`A0NW`）清掉 DataA、
 
 ## 参见
 
-- [`abilities-audit.md`](../abilities-audit.md)
+- [`abilities-audit.md`](abilities-audit.md)
   —— 生成的覆盖表
   （`pnpm data:audit`）
-- [`wc3-data-formats.md`](../wc3-data-formats.md)
+- [`wc3-data-formats.md`](wc3-data-formats.md)
   —— `ItemData.slk` /
   `ItemFunc.txt` /
   `ItemStrings.txt` /
   `ItemAbilityFunc.txt` 在哪
-- [`computer-plus.md`](../computer-plus.md)
+- [`computer-plus.md`](computer-plus.md)
   § "Items: buying them, and pressing them"
   —— AI 那一半：
   Computer+ 按哪个按钮、何时，

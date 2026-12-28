@@ -8,7 +8,7 @@ Warcraft III（TFT）数据模型的一份野外指南：
 （目标标志、tooltip、名字、热键、图标、音效…）。
 这里一切都对照 `Warcraft III/` 里的真实游戏数据核对过；
 **游戏数据胜过任何参考**
-（见 [`REFERENCES.md`](../REFERENCES.md)）。
+（见 [`REFERENCES.md`](REFERENCES.md)）。
 消费每个文件的 OpenWar3 解析器就近注明。
 
 下面的*路径*在每个版本上都一样
@@ -17,7 +17,7 @@ Warcraft III（TFT）数据模型的一份野外指南：
 1.30.4 把它们放在 CASC 内容存储里、
 而非 MoPaQ 归档中。
 动任何读它们的东西之前先读
-[`casc.md`](../casc.md)。
+[`casc.md`](casc.md)。
 
 ## 归档
 
@@ -123,13 +123,13 @@ sim 按 `code` 派发行为，
 | 数字（逐等级） | `Units\AbilityData.slk` | `cost1..`、`cool1..`（冷却）、`dur1../herodur1..`、`rng1..`（施法射程）、`area1..`、`cast1..`、`dataa1..datai1`（按技能载荷）、`buffid1..`、`unitid1..`（召唤）、**`targs1`**（Targets Allowed —— 见下）、`hero`（可学）、`levels`、`reqLevel`/`levelSkip` |
 | **名字、逐等级 tooltip、热键** | 按种族 `Units\<Race>AbilityStrings.txt` | `Name`、`Tip`/`Ubertip`（逐 rank）、`Hotkey` |
 | **图标、特效美术、施法动画、格位** | 按种族 `Units\<Race>AbilityFunc.txt` | `Art`（图标）、`Missileart`/`Targetart`/`Casterart`/`Specialart`/`Areaart`（effect 模型）、`animnames`（施法者动画标签）、`buttonpos`、`researchbuttonpos` |
-| **闪电特效** | 按种族 `Units\<Race>AbilityFunc.txt` → `Splats\LightningData.slk` | `LightningEffect=CLPB,CLSB` —— 一个技能在施法者与目标之间绷起的闪电 id。这些**不是模型**；见 [`spell-fx.md`](../spell-fx.md) |
+| **闪电特效** | 按种族 `Units\<Race>AbilityFunc.txt` → `Splats\LightningData.slk` | `LightningEffect=CLPB,CLSB` —— 一个技能在施法者与目标之间绷起的闪电 id。这些**不是模型**；见 [`spell-fx.md`](spell-fx.md) |
 
 一个法术的美术分五种独立风味
 —— effect 模型、buff 美术、
 闪电丝带、ubersplat 和音效
 —— 各有自己的表和自己的寿命。
-**[`spell-fx.md`](../spell-fx.md)
+**[`spell-fx.md`](spell-fx.md)
 是"哪个是哪个"的地图**；
 在找缺失特效之前读它，
 因为五种里有两种没有模型可找。

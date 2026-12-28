@@ -31,9 +31,9 @@
    也是最容易丢掉的东西。
 
 模式**是什么**读
-[`docs/video-options.md`](../video-options.md)，
+[`docs/video-options.md`](video-options.md)，
 怎么取这些测量读
-[`docs/perf-logging.md`](../perf-logging.md)。
+[`docs/perf-logging.md`](perf-logging.md)。
 
 ## 流水账
 

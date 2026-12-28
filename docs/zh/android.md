@@ -468,7 +468,7 @@ Mini RPG 在那台手机上的加载界面：
 ## 地图的右键菜单
 
 双指在地图上轻点弹出它
-（[`context-menu.md`](../context-menu.md)）。
+（[`context-menu.md`](context-menu.md)）。
 "Open file location"
 在系统 Files 应用里打开地图的**文件夹**
 （`revealMap`：文件夹自身 document 的一次 VIEW

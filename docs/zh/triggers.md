@@ -7,7 +7,7 @@
 > 它如何工作、以及每一块如何被验证**，每次动触发器引擎都 MUST 更新。开始一项新的触发器任务前，先读
 > 本文件看看已有什么、并重跑检查确认它仍然工作。
 >
-> 架构/计划在 [`phase7-triggers-jass-plan.md`](../phase7-triggers-jass-plan.md)；本文件是状态 + 如何验证的
+> 架构/计划在 [`phase7-triggers-jass-plan.md`](phase7-triggers-jass-plan.md)；本文件是状态 + 如何验证的
 > 配套。
 
 ## TL;DR —— 当前状态
@@ -184,7 +184,7 @@ main()                                                                          
 ## 来源
 
 - **真实 MPQ** —— `Scripts\common.j` / `Scripts\blizzard.j` 是精确 native 签名与 BJ 行为的权威。始终对着它们验证（`AGENTS.md` prime directive）。
-- **[world-editor-tutorials.thehelper.net](https://world-editor-tutorials.thehelper.net/triggers.php)** —— 关于 GUI trigger 行为（事件/条件/动作）最完整的目录，issue 指向它来解释 trigger 语义（飘字、region 等）。收录在 [`REFERENCES.md`](../REFERENCES.md)。
+- **[world-editor-tutorials.thehelper.net](https://world-editor-tutorials.thehelper.net/triggers.php)** —— 关于 GUI trigger 行为（事件/条件/动作）最完整的目录，issue 指向它来解释 trigger 语义（飘字、region 等）。收录在 [`REFERENCES.md`](REFERENCES.md)。
 - **[W3X file format spec](https://867380699.github.io/blog/2019/05/09/W3X_Files_Format)** —— 地图归档内各文件的二进制布局（`war3map.j`/`.wtg`/`.wct`/`.w3i`/`war3mapUnits.doo`）。
 - **Warsmash**（开源 Java WC3 引擎）—— 研究它的 JASS 处理学 *行为*，绝不搬其 GPL 代码。
 - **[JASS scripting references](REFERENCES.md#jass-scripting-references)** —— JASS Manual BNF（语法）+ Jassbot（native 查询）。
@@ -406,7 +406,7 @@ endfunction
 
 - **`MeleeStartingAI` 以前是我们的。** `beginMatch` 给每张非战役地图的每个 computer 槽安一个 melee AI，
   有脚本没脚本都一样。它现在是 `StartMeleeAI(p, "orc.ai")`，从地图自己的 trigger 调用 —— 见
-  [`melee-ai.md`](../melee-ai.md) 的 "Who seats a computer"。
+  [`melee-ai.md`](melee-ai.md) 的 "Who seats a computer"。
 - **`MeleeGrantHeroItems` 跑了却什么也没做。** 它架两个 trigger 而不是亲自行动，两者都带
   `filterMeleeTrainedUnitIsHeroBJ` —— `IsUnitType(GetFilterUnit(), UNIT_TYPE_HERO)`。我们拿**训练建筑**问它，
   而建筑从来不是英雄，所以没有 melee 英雄曾拿到开启每局 melee 游戏的 Scroll of Town Portal。一次注册的
@@ -470,7 +470,7 @@ Human/Orc 各得 1 大厅 + 5 工人，大厅在起始位置、工人聚在离�
 Echo Isles（四个种族）和 `(10)RagingStream`，后者起始位置营地清除而其它八个起始保留自己的（截图）。
 
 这条路径发布时带的缺口现在全闭合：computer 玩家跑暴雪自己的种族 AI
-（[`melee-ai.md`](../melee-ai.md)）、英雄上限生效、不死基地长出 blight（[`undead.md`](../undead.md)）、
+（[`melee-ai.md`](melee-ai.md)）、英雄上限生效、不死基地长出 blight（[`undead.md`](undead.md)）、
 失败/胜利**对话框**渲染、第一个英雄的 **Town Portal scroll** 发放（`MeleeGrantItemsToHero` 的
 `UnitAddItemById` 抵达真实物品系统，7.18）。
 
@@ -685,7 +685,7 @@ items/items−1 规则、以及一次 `SetPlayerItemValue` 后按值降序。
 `CreateLeaderboardBJ` 板在游戏自己 chrome 里坐在右上、按值排序、每行是其玩家的真实颜色（截图）。
 
 > **结算屏**跟随一局结束后的 quit（`EndGame(true)`、`DialogAddQuitButton(d, true, …)`）——
-> 见 [`score-screen.md`](../score-screen.md)。*（Timer 对话框渲染 —— 7.21；**multiboard** 渲染 —— 7.22。）*
+> 见 [`score-screen.md`](score-screen.md)。*（Timer 对话框渲染 —— 7.21；**multiboard** 渲染 —— 7.22。）*
 
 ## trigger 的音频输出 —— 音效 + 音乐（7.20 —— done, live）
 
@@ -868,7 +868,7 @@ leaderboard 撞上的同一个 **unsized-TEXT-frame** 陷阱又咬了一次，�
 ### 在真实客户端上量过
 
 来自一段 1.30.4 自己 crippled 窗口的 60 fps 录像，以及在 Wine 下跑于其中的一张探针地图
-（配方在 [`turning.md`](../turning.md)）：
+（配方在 [`turning.md`](turning.md)）：
 
 - **读数总是 `HH:MM:SS`**，`00:01:58` 而绝不是 `1:58`，到**最近**一秒：剩 119.6 秒读
   `00:02:00`、119.2 读 `00:01:59`、117.6 仍读 `00:01:58`。客户端每 0.4 秒重读它的钟，一个新窗口
@@ -1758,7 +1758,7 @@ NOTHING ON PURPOSE 是暴雪的测试装置（`Automation…`）、天梯（`Req
   （脚本的、否则它类型的）时行走，并原地转到它落进去为止；
   窗口 0 把它定住，但它照样转身、挥击和施法
   （Hive "Facts Megathread" fact 33；jassdoc 说它不能攻击，那是错的）。
-  见 [`turning.md`](../turning.md)。
+  见 [`turning.md`](turning.md)。
 - **`SetUnitCreepGuard(u, true)` 是 Blizzard.j 的 `LockGuardPosition`**，它 "prevents the AI
   from changing the guard position of a unit"（`UI\TriggerStrings.txt`）：单位上一个把它
   挡在 computer 两个队长之外的 flag（`ScriptSeat.heldBy`）。HumanX03 用它锁四个英雄，
@@ -1836,7 +1836,7 @@ JASS 是面向行的：一条语句在它的行末结束，所以终止符是一
 这次失败里哪儿都没有错误：解析"成功"带零函数零全局、地图加载了、`config` 和 `main`
 是 "unknown function"、对局开在一个空世界上。词法器学会第三种终止符时，四张地图从
 **0 个函数变成 4022、13 531、1285 和 961** —— 包括 Extreme Candy War，
-其整个 AI 子系统（[`candy-war-ai.md`](../candy-war-ai.md)）靠读那个脚本的 globals 落座，
+其整个 AI 子系统（[`candy-war-ai.md`](candy-war-ai.md)）靠读那个脚本的 globals 落座，
 因而从未被落座过。
 
 `tools/tests/jass-line-endings-test.cjs` 把同一份程序以三种写法解析、检查 token 计数吻合，

@@ -16,7 +16,7 @@
   unit to follow the target using move orders."
 - **三份围杀教程**，录在真实客户端里：Grubby 的（下面时间记作 G）、
   GoTeRRoR 的（T）和 Inspirable 的（I）。逐句转录、逐帧量过片段。
-- **hiveworkshop 352974**（Dr Super Good；见 [REFERENCES.md](../REFERENCES.md)）：
+- **hiveworkshop 352974**（Dr Super Good；见 [REFERENCES.md](REFERENCES.md)）：
   "The engine simply makes both units stop and wait for a pathing update."
 
 ## 玩家怎么做
@@ -59,7 +59,7 @@
 每次修路失败就重启它，会让一个单位在一长队前面永远停着。
 
 + 与 X 不需要自己的规则：它们从 32 单位的格子和每具身体对它们的阻挡里
-自然得出（[REFERENCES.md](../REFERENCES.md)，寻路）。
+自然得出（[REFERENCES.md](REFERENCES.md)，寻路）。
 
 一群被命令跟随朋友的单位，过去会被扇成围着它的一圈槽位。
 游戏没有这种东西，玩家的命令也不再要求它；

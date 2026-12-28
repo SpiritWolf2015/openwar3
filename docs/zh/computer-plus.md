@@ -5,12 +5,12 @@
 > 在动 [`src/ai/plus/`](../../src/ai/plus/)、Advanced Options 面板的 Computer+ 开关、
 > 或 Gameplay 面板的 "Use Computer+ as default AI" 之前先读本文。Issue #124。
 >
-> 它的兄弟是 [`melee-ai.md`](../melee-ai.md) —— 暴雪自己的 melee AI，本作不替换、不改动它，
+> 它的兄弟是 [`melee-ai.md`](melee-ai.md) —— 暴雪自己的 melee AI，本作不替换、不改动它，
 > 也不与它共享一行状态。
 
 Warcraft III 随包一个 melee computer，而**我们运行它**：四份 JASS 脚本架在一个 JASS 库上，
 出自玩家自己的安装，跑在约 150 个引擎 native 上
-（[`melee-ai.md`](../melee-ai.md)）。它是参照，也是 —— 按 2002
+（[`melee-ai.md`](melee-ai.md)）。它是参照，也是 —— 按 2002
 年以来每一份说法、包括 issue #124 的 —— 一个 *不愉快的首个对手*：easy computer 照样扩张、
 照样造塔、照样堆兵、照样跑一套新手答不上来的建造顺序。
 
@@ -281,7 +281,7 @@ Computer+ 在**任何难度**两样都不拿。`ComputerPlusAi.add` 设 `AiPlaye
 它以前是"这个玩家拥有的第一个不在场外的工人"，带一条声称 scout 来自树林的注释。在三个种族上
 那条注释因偶然而真：一个金矿工人在竖井里或在一座 Entangled Gold Mine 里，于是 `isOffField`
 早已跳过它。**不死把它彻底打破。** 一个 Acolyte 哪儿都不去 —— 它在 Haunted Gold Mine（`Abgm`，
-[undead](../undead.md)）周围*露天*跪成一圈 —— 于是按那条规则的每个测试它都在场上，
+[undead](undead.md)）周围*露天*跪成一圈 —— 于是按那条规则的每个测试它都在场上，
 而迭代顺序里第一个 Acolyte 就是 Acolyte 一号、五人班组的一员。巡游每局拿走不死整整五分之一
 的收入，而**第六个** Acolyte —— 建造阶梯恰好为此训练的那个空闲（`SPARE_WORKERS`：
 *"the one a player keeps out of the mine to put up buildings with and to send to go and look"*）
@@ -323,7 +323,7 @@ before it had finished scouting"*。被把住的工人现在是"在场上"和"�
   完成而不是拖到 `SCOUT_STUCK_AFTER` 注销它。
 - **一个 waypoint 必须是 scout 能站的地方**（`standable`，由调用方从 sim 自己的寻路网格交进
   来 —— 地形的 `walkable` 与盖在其上的一切，**以及**地图边界的 `playable`，后者是单独一位、
-  且别处都不设；见 [unplayable area](../unplayable-area.md)）。没有它，几何很乐意把一个绕行
+  且别处都不设；见 [unplayable area](unplayable-area.md)）。没有它，几何很乐意把一个绕行
   干净地抛出世界边缘：它偏好的垂线由 *creep* 在哪一侧选出，那对哪一侧是 *map* 什么也没说。
   瞄向一个够不到的点，寻路器把单位走到它能到的最近东西 —— 而在一个被边界顶住的营地旁边，
   离"地图外"最近的东西正是营地站着的那条地。那就是那个回家路上**走进**边界营地、而不是
@@ -368,7 +368,7 @@ computer。那同时是**剩下的两份报告**：*"standing still in the enemy
 **一个 scout，且没人接替它。** `scoutDone` 在 scout 死的那一刻锁上。这曾短暂允许第二个
 （*"a worker is 75 gold and the map is worth more than that"*），而第二个把同一趟巡游走进杀死
 第一个的东西里 —— 于是 AI 付了两次、学了一次，账单落到最付不起的那个头上：**Wisp** 是一个
-120 点生命的伐木工、其木头记在它站着的那棵树上（[night elf](../night-elf.md)），于是暗夜精灵
+120 点生命的伐木工、其木头记在它站着的那棵树上（[night elf](night-elf.md)），于是暗夜精灵
 把森林班组的三分之一丢给一次它已什么都没学到的走路，而它的木头停了。不再看一次所放弃的是
 应对、扩张和 creeping 跑在一份更旧的读数上 —— 那正是 `EnemyMemory` 的用途，由队友的目击经
 [scouting intelligence](#scouting-intelligence-the-team-scouts-once) 补充。
@@ -2305,7 +2305,7 @@ melee 不死头几个 ghouls 带着存下的 150 木到达，那里衰减要**�
 值钱两遍：它离开的队伍按**当前**生命定价（[`power.ts`](../../src/ai/plus/power.ts)），
 于是交换做出的那一刻那波就更强、而非一个 Ghoul 治好自己所花的一分半之后 —— 且它边砍边
 治，因为一个 Ghoul 在 blight 上回 **2 hp/s、离了它一点都不回**（UnitBalance `regenType`、
-[undead](../undead.md)）而 blight 正是它基地所在。
+[undead](undead.md)）而 blight 正是它基地所在。
 
 所以两边在任何东西移动前被排序：那波**外**的伐木工最新鲜的先、**内**的最伤的先。每次移动
 随后都在两端之间 —— 把一个伐木工还给班组取最伤的、填那波取最新鲜的，且在两者之上有一对一
@@ -2375,7 +2375,7 @@ gold mine, rendering the expansion useless."* 它正是那样做、而它建立�
 不死是唯一一个扩张不是石头旁一座大厅的种族。它的 Acolytes 跪在一个**圈**里、而矿被闹鬼前
 那个圈不存在 —— `SimWorld.issueGoldWork` 在 `hauntedMine` 为 null 时直接拒绝一道金子命令
 （`[Errors] Blightminefirst` = *"Must haunt gold mine first."*，
-[`undead.md`](../undead.md)）—— 于是一座 Necropolis 自己是一栋建筑、不是一份经济。
+[`undead.md`](undead.md)）—— 于是一座 Necropolis 自己是一栋建筑、不是一份经济。
 更糟，从上往下它*看起来*像一个：`AiPlayer.townHasHall` 数范围内任何 depot，于是 `minesOwned`
 把那个死镇读作一个工作的矿，而 `expand` 自己的上限随后阻止 AI 再拿一个。
 
@@ -2400,7 +2400,7 @@ gold mine, rendering the expansion useless."* 它正是那样做、而它建立�
 * 它以 `townCountTown` 计数，于是一个已在进行的闹鬼不被要两次；
 * **暗夜精灵刻意不在其中。** 一座 Entangled Gold Mine 是 `Aent` CAST 造出的、不是工人建的某物，
   且它从两个 AI 共用的库层发出（`AiPlayer.entangleMines`、
-  [`night-elf.md`](../night-elf.md)）。给精灵一条 `mineBuilding` 行会是一份要一个没有工人
+  [`night-elf.md`](night-elf.md)）。给精灵一条 `mineBuilding` 行会是一份要一个没有工人
   能建立的 unit id 的建造顺序。
 
 经典 AI 一直做这个 —— `undead.ai` 的 `undead_mine(townid)` 是每镇一行 —— 于是这里缺的是
@@ -2530,7 +2530,7 @@ Potion of Invulnerability、它的 Lesser 孪生和 Potion of Divinity）。开�
 
 两个技能在 sim 里都不存在（`uobs` UnitAbilities 是 `"Arpl,Arpm,Aave"`，而它们*不是*
 Moon Well 的 `Ambt` —— 那是一个单位走上去喝的电池）。两者都是绕雕像的无目标脉冲
-（`spells.ts` 里的 `replenishPulse`，见 [`undead.md`](../undead.md)），且两者都从不被花到
+（`spells.ts` 里的 `replenishPulse`，见 [`undead.md`](undead.md)），且两者都从不被花到
 空无：`Area1` 内没有短于其槽的东西时脉冲在按处、也在 autocast 处被拒（`replenishRefusal`），
 没有它一尊 autocast 雕像会在一片满槽上把池倒空。
 
@@ -2622,7 +2622,7 @@ Druids of the Claw、AI 才研究得够远拥有 Bear Form。
 （和 `[Arav]` Raven Form）在 `KNOWN_ABILITIES` 里缺，于是 `buildInitialAbilities` 丢掉那行、
 按钮从不出现，而一个 Druid of the Claw 够不到它存在所要打的身体。两者都是普通的 morph 形状
 —— `DataA1` 点名普通单位、`UnitID1` 点名替代 —— 于是启用它们是两张表行和架在已存在的
-`morphToggle` 上的两个 handler。表现侧见 [`spell-fx.md`](../spell-fx.md)、机制见
+`morphToggle` 上的两个 handler。表现侧见 [`spell-fx.md`](spell-fx.md)、机制见
 `SimWorld.morphToggle`。
 
 ### 一波从它 OWN 的列瞄准 —— Impale 不是 Shock Wave 的行形状
@@ -2777,7 +2777,7 @@ Blademaster 花 100 魔法扔掉上一笔 100 买来的三个身体、一遍又�
 遮住过。
 
 `imagesStanding` 是那道门，且它对 sim 自己的 link 问而非记住：`SimUnit.illusionOf` 是一个
-拷贝被*从*之造出的身体的 id（[`illusions.md`](../illusions.md)），于是它恰是一次重按会 pop
+拷贝被*从*之造出的身体的 id（[`illusions.md`](illusions.md)），于是它恰是一次重按会 pop
 的那个集合。由同一英雄的 **Wand of Illusion** 造出的 double 也算、且应该算 —— 那一档所为了
 是敌方分不出与英雄的、队列里的身体，而那些已经是一些了。
 
@@ -3124,7 +3124,7 @@ creeping 技能、先点满，于是 Far Seer 在营地里花掉比任何别处�
   Ghoul 都是一次本会补掉某物的爆发。Holy Light 不与什么竞争（它的另一半只到敌方 Undead）
   并保留普通杆。
 * **一个幻象从不被治疗。** 它不造成伤害、满血到达、且本就该死
-  （[`docs/illusions.md`](../illusions.md)）—— 花在一个上的魔法是花在一张画上的魔法。
+  （[`docs/illusions.md`](illusions.md)）—— 花在一个上的魔法是花在一张画上的魔法。
 * **……而 Death Coil 从不治疗 SUMMON。** 报告：Death Knight 把它自己的 Skeleton Warriors
   coil 回来。一个被唤起的 Skeleton 是不死、友方、且受伤，于是它过了治疗半曾有过的每条规则
   —— 可它在自己的时钟上离开、替换要花一具尸体，而同一发 coil 是补掉对面某物的爆发。
@@ -3258,7 +3258,7 @@ Scroll of Restoration 曾可按。一个英雄能带一瓶治疗药水、一瓶�
 clarity 而四样一样都不用。
 
 `AIrg` 是唯一一个不能仅靠重新为键修好的，因为它是覆盖四种不同物品的一个 code ——
-那正是 [`docs/items.md`](../items.md) 自己的头条例子。`regenUse` 以 sim 在按钮被按时所已
+那正是 [`docs/items.md`](items.md) 自己的头条例子。`regenUse` 以 sim 在按钮被按时所已
 用的方式、从行本身把它们拆开：`Area1` > 0 是一个范围治疗、`Rng1` > 0 是一个你指向某人的，
 两者都不是则意味着饮用者 —— 由 `DataA`/`DataB` 说那口喝的是生命还是魔法。
 `tools/tests/ai-plus-items-test.cjs` 里的测试桩曾编码同一个错误（`code` 设成 alias），
@@ -3271,7 +3271,7 @@ clarity 而四样一样都不用。
 salve during fights and fighting with creeps … same thing for human's Scroll of Regeneration"*。
 
 `AIrg` 挂一个 HOT —— 400 点生命摊在**四十五秒** —— 而 **sim 在其携带者被击中的那一刻
-取消它**（`ITEM_REGEN_GROUP`，[`items.md`](../items.md)），那是真实游戏自己的规则。
+取消它**（`ITEM_REGEN_GROUP`，[`items.md`](items.md)），那是真实游戏自己的规则。
 于是倒在正被挥的 Grunt 上的一份 salve 不是与伤害赛跑的治疗，是一百金和一充能在下一击上
 扔掉。它们值得的时刻是营地死了、队伍正要走向下一个的时刻，那正是购物清单说买它们所为了的
 差事。
@@ -3354,7 +3354,7 @@ merchant/marketplace) and keep only 1"*。那是一个捡起它走过的每样�
 
 **哪些是重复品不是一份物品清单**，而是 *游戏会不会把第二个加到第一个上* 这个问题，而游戏
 恰在一处作答：`SimWorld.itemBonuses` 里的 `switch`，加上旁边的法球规则（一个法球的平伤害
-加成是 *"a carried stat, it stacks"* —— [`orbs.md`](../orbs.md)）。
+加成是 *"a carried stat, it stacks"* —— [`orbs.md`](orbs.md)）。
 [`plus/items.ts`](../../src/ai/plus/items.ts) 里的 `STACKS` 镜像那些 code 并说出来；
 一件物品授予的别的任何东西是一个**技能**或一个**光环**，而一个英雄已有的技能的第二个拷贝
 根本什么都不做。一个带两件 Cloak of Shadows 的英雄与带一件融进去得一样好。注意两件减伤
@@ -3404,7 +3404,7 @@ Marketplace 仍会买东西的全部理由。像购物那趟一样门控在 `may
 
 **它按什么**是一条形状像施法者 `Role` 的 `Use` 阶梯 —— *escape, panic, healSelf, healArea,
 healOther, mana, replenish, manaRegen, raise, illusion, buff* —— 且它以物品的**技能 code**
-为键、绝不以物品 id，因为一个物品的行为不在物品里（[`items.md`](../items.md)）。
+为键、绝不以物品 id，因为一个物品的行为不在物品里（[`items.md`](items.md)）。
 于是一个条目盖住在一座 Vault 买的一瓶 Potion of Healing 和从一只死 ogre 身上捡的同一瓶。
 任何未列出的被带着、从不被按，那是错的安全方向。
 
@@ -3429,7 +3429,7 @@ healOther, mana, replenish, manaRegen, raise, illusion, buff* —— 且它以�
 
 它瞄向**英雄自己**，那是 **double-click** —— `itemTownPortal` 解析到离所点之处最近的
 大厅，于是点英雄是 "the user's own nearest hall"
-（[`items.md`](../items.md) § the one item that is not instant）。改瞄主基地是 one-click 形式、
+（[`items.md`](items.md) § the one item that is not instant）。改瞄主基地是 one-click 形式、
 且在要紧情形下对一次逃生更糟：一个在自己扩张旁逃的英雄会*跑过*本可救它的那座大厅。
 五秒 channel 是 sim 的、英雄在它全程无敌 —— 站在它周围的单位不是。
 
@@ -3754,7 +3754,7 @@ handler 将从之取身体的同一半径上的同一查询 —— 于是一根�
 
 一根 **Wand of Illusion**（`will`、`[AIil]`、三充能）造一个会走、被挥向、且
 **完全不造成伤害**的身体 —— `DataA "Damage Dealt (%)"` 为空、即让它无害的 0，
-而 `DataB` 是让它挨双倍的 2（[`illusions.md`](../illusions.md)）。
+而 `DataB` 是让它挨双倍的 2（[`illusions.md`](illusions.md)）。
 于是一充能所买的全部是 *落在拷贝而非队伍上的打击*，而那让它成为两次按而非一次：
 
 - **在一场架里** —— 阶梯自己的 `illusion` 档、恰如 `buff` 门控（一场真架、
@@ -3936,7 +3936,7 @@ base and heal sometimes."* `healTrip` / `healTripStep`：一个低于 `HEAL_TRIP
 
 **一座 burrow 由它 HOLD 的技能 code 问、而非由"有没有货舱"问。** `Abun` 是 Load
 （Orc Burrow）。游戏里另一个仅工人的 hold 是 `Aenc` —— **Entangled Gold Mine**、
-五个 wisp 所值的 `garrisonCap` 坐在你一座完工建筑上（[`night-elf.md`](../night-elf.md)）
+五个 wisp 所值的 `garrisonCap` 坐在你一座完工建筑上（[`night-elf.md`](night-elf.md)）
 —— 而 `burrowPass` 以前把它当一座 burrow 扫进去。它未受威胁的分支随后每 army pass
 把整个矿班组 **stand down**、`applyHarvest` 下一 build pass 把它们放回去，
 而一个暗夜精灵 computer 整局每两三秒把它的 wisp 从自己金矿里进出一次。
@@ -4509,7 +4509,7 @@ of town portal to teleport there if possible, otherwise it should walk there"*�
 
 "If possible" 是两件事。英雄得握着一张它此刻能按的卷轴（`portalReach`），否则救援走过去。
 且落地得真 **THERE**：一张 Town Portal 的目的地是一座 **town hall**
-（[`items.md`](../items.md)）、离它瞄向的点最近的友方那座，
+（[`items.md`](items.md)）、离它瞄向的点最近的友方那座，
 于是 `portalLanding` 问那在哪、且卷轴只在省下至少 `RECALL_FAR` 走路时被花。
 一个在地图中间、离任何大厅都远打着的盟友被走过去；
 那个把卷轴花在 BASE 架且仅此的旧门（`PORTAL_WALK`，5400）没了，

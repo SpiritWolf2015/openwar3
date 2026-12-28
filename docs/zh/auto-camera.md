@@ -5,7 +5,7 @@
 议题 #167。一个观战者 —— Custom Game 界面的 Observer Mode，
 或一局 LAN 游戏 Observers 板凳上的一个座位
 （`MeleeConfig.observer`）—— 会得到一个 **Auto Camera** 复选框，
-观战者 HUD（议题 #168、[`docs/observer-hud.md`](../observer-hud.md)）
+观战者 HUD（议题 #168、[`docs/observer-hud.md`](observer-hud.md)）
 把它立在自己的选择面板上方、不放在任何自己的面板上。
 勾上后镜头自动平移到对局里最有趣的部分。它**默认勾选**
 （`AutoCamera.enabled`）—— 这是我们的、不是游戏的：

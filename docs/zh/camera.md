@@ -627,7 +627,7 @@ credits 目标处地面 + ZOFFSET 上方约 110 单位，
 
 ## 相关
 
-- [`docs/triggers.md`](../triggers.md)
+- [`docs/triggers.md`](triggers.md)
   —— JASS/触发器跟踪表；
   脚本镜头是里程碑 7.24。
 - [`src/render/scriptCamera.ts`](../../src/render/scriptCamera.ts)

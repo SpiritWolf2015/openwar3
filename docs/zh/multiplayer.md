@@ -454,7 +454,7 @@ ping 探测也随之改变：**客户端**只探测主机，因为每条指令�
 
 **所有人等十秒。** 主机用 WC3 自带的
 `UI\FrameDef\UI\SuspendDialog.fdf`（"Waiting for players..."、玩家色块与名字、倒计时）把对局
-停住 —— 这是暂停的第四个持有者（[pause.md](../pause.md)），由主机裁定并以 `suspend` 广播，
+停住 —— 这是暂停的第四个持有者（[pause.md](pause.md)），由主机裁定并以 `suspend` 广播，
 于是客户端绝不会在主机已经处理过的掉线上自己冻住。对话框的 "Drop players" 按钮被**去掉**
 （开发者的决定：不必让任何人做决定），`MapViewerScene.WAIT_FOR_DROPPED_S` 是开发者定的数；
 它的职责是让 wifi 图标闪一闪。掉线的客户端同时在 "Waiting for host..." 后面重拨
@@ -1294,7 +1294,7 @@ grep -n 'this\.applyOrder(' src/game/rts.ts   # 预期恰好一次命中，在 e
 
 **Illusion 的破绽本就按视角门控** —— 蓝色洗色、召唤计时器与肖像今天都以
 `seesFor(u.owner)` 为准，那是正确规则（见
-[`illusions.md`](../illusions.md)：敌人绝不能看出来）。第 2 项原样带着它们走；
+[`illusions.md`](illusions.md)：敌人绝不能看出来）。第 2 项原样带着它们走；
 不要重新推导。
 
 #### 已定 —— 视野的单位是玩家
@@ -3822,7 +3822,7 @@ Phase E 关闭了架构。剩下的是**产品形态**的：
 <a id="boot"></a>
 
 没有一份已提交的无头启动路径。`?dev=` 在
-[`AGENTS.md`](../../AGENTS.md) 和 [`triggers.md`](../triggers.md)
+[`AGENTS.md`](../../AGENTS.md) 和 [`triggers.md`](triggers.md)
 里被描述为一份**临时的、未提交的**本地补丁；
 `src/` 里唯一的 URL 参数是 `?menudebug`。
 加载门禁始终需要一次人的文件夹选择手势

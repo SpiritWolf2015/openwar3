@@ -7,7 +7,7 @@
 **Wand of Illusion**（`AIil`）背后的共用机制，
 自定义地图可以把它挂在任一个上。
 以下一切都对照真实游戏数据核对过
-—— 归档布局见 [`REFERENCES.md`](../REFERENCES.md)。
+—— 归档布局见 [`REFERENCES.md`](REFERENCES.md)。
 
 幻象的要点是**敌人分不出它和本尊**。
 这里每条规则都由此而来：
@@ -381,7 +381,7 @@ Mirror Image 不是"召唤 N 个副本"；
   `spawnIllusion`、`levelUpIllusion`、`unsummon`
 - `src/game/rts.ts` —— `ILLUSION_TINT`、
   `applyFogTint`、`SelectionInfo`
-- [`computer-plus.md`](../computer-plus.md)
+- [`computer-plus.md`](computer-plus.md)
   的 *The Wand of Illusion* 一节
   —— 改进的对战 AI 怎么花掉一个
   （分身走进队伍前方的橙/红野怪营地），
@@ -389,7 +389,7 @@ Mirror Image 不是"召唤 N 个副本"；
   衡量军队的每一项读数之外：
   它不造成伤害、到达时就和本尊一样伤、
   不花人口、且本就是要死的
-- [`wc3-data-formats.md`](../wc3-data-formats.md)
+- [`wc3-data-formats.md`](wc3-data-formats.md)
   —— 各张表在哪
-- [`REFERENCES.md`](../REFERENCES.md)
+- [`REFERENCES.md`](REFERENCES.md)
   —— 参考索引及每个来源的坑

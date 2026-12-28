@@ -1931,4 +1931,4 @@ Tree of Life 的 `Atol`、
   每两三秒
   进出它们自己的金矿。
   问舱自己的技能 code；
-  见 [`computer-plus.md`](../computer-plus.md)。
+  见 [`computer-plus.md`](computer-plus.md)。

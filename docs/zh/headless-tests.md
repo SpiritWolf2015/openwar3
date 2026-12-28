@@ -153,7 +153,7 @@ Legion TD 11.5-beta5（`war3map.lua`，
 
 ## 战斗日志
 
-对局日志（[docs/match-log.md](../match-log.md) 的 "Combat"）
+对局日志（[docs/match-log.md](match-log.md) 的 "Combat"）
 在每局里把每一次打击数进一条 30 秒的 COMBAT 行。
 打开工具的 **Combat log** 输出时，它还为每一次击打写一行 `HIT`，
 runner 把那些行单独归档在

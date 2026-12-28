@@ -146,7 +146,7 @@ Strahnbrad 桥上对桥跨中点的一次右键
 * **寻路网格**，它从不问模型任何事。
   这与 `collisionSize` 对模型的 `COLLISIONSHAPE` 节点
   是同一种分工（见
-  [`selection.md`](../selection.md)）：
+  [`selection.md`](selection.md)）：
   一套是 2D、关于你能去哪，
   另一套是 3D、关于你被画在哪。
 

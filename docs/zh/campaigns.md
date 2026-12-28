@@ -264,7 +264,7 @@ Game 屏幕浏览的安装 `Maps\` 文件夹里 —— 所以字节来自 VFS，
 **ESC 跳过开场过场**，与游戏里一样 —— 引擎在界面隐藏期间为本地玩家抛出
 `EVENT_PLAYER_END_CINEMATIC`，剩下的由该章自己的 `Intro Skipped` 触发器做。过场到底能不能跳由
 地图决定（`gg_trg_Intro_Skipped` 创建时是禁用的），所以这是一行引擎、一大堆地图。见
-[`docs/triggers.md`](../triggers.md) §7.24。
+[`docs/triggers.md`](triggers.md) §7.24。
 
 **……而且屏幕在它落地之前就熄灭。** 一次 skip 所做的事很暴烈：混乱之治的第一张人类章节把
 Arthas 和四个步兵传送到终点位置、移走村民、重置天空并切镜头，全在一个动作里 —— 而且与 TFT 的

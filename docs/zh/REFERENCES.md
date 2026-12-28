@@ -21,7 +21,7 @@ MPQ 文件清单把它定下来了）。
 | [w3x-parser](https://github.com/voces/w3x-spec) | `.w3m/.w3x` 格式参考 | |
 | [StormLib](https://github.com/ladislav-zezula/StormLib) / [CascLib](https://github.com/ladislav-zezula/CascLib) | MPQ/CASC 正确性参考 | CASC 只对 §9 要紧 |
 | [Nowar-Sans-War3](https://github.com/nowar-fonts/Nowar-Sans-War3) | 多语言游戏字体（Friz Quadrata 替代），OFL 1.1 | 打包在 `public/fonts/NowarSans.ttf` |
-| [TinkerWorX/warcraftIII](https://github.com/TinkerWorX/warcraftIII) | 逆向出的引擎**类布局**（`CAgent`→`CWidget`→`CSelectable`→`CUnit`、`CAbility`、`AbilityLevelData`）+ IDA native/import 脚本 —— 引擎如何建模单位/技能/指令的地面真相 | IDA dump（多是 `field_XX`）；用**具名**字段。注记在 [`reverse-engineering/tinkerworx-repos.md`](../reverse-engineering/tinkerworx-repos.md)。别照搬代码 |
+| [TinkerWorX/warcraftIII](https://github.com/TinkerWorX/warcraftIII) | 逆向出的引擎**类布局**（`CAgent`→`CWidget`→`CSelectable`→`CUnit`、`CAbility`、`AbilityLevelData`）+ IDA native/import 脚本 —— 引擎如何建模单位/技能/指令的地面真相 | IDA dump（多是 `field_XX`）；用**具名**字段。注记在 [`reverse-engineering/tinkerworx-repos.md`](reverse-engineering/tinkerworx-repos.md)。别照搬代码 |
 | [TinkerWorX/Blizzard.Net.Warcraft3](https://github.com/TinkerWorX/Blizzard.Net.Warcraft3) | WC3 **统计/回放数据**的 C# 模型（`UnitInfo`/`HeroInfo`/`ItemInfo`/… + 种族/玩家/槽枚举） | 用于枚举值与记录形状交叉核对，不是引擎内部。同一份注记文档 |
 | [Liquipedia Warcraft](https://liquipedia.net/warcraft/Main_Page) | **首要引擎行为参考** —— 属性、XP、伤害/护甲、尸体、逐技能机制与精确数字 | 可经 WebSearch 到达；把数字与 MPQ SLK 交叉核对。HTML 页对普通抓取器坐在"verify you are human"墙后；MediaWiki API 不，且返回该页自己的 wikitext：`https://liquipedia.net/warcraft/api.php?action=parse&page=Weapon_Types&prop=wikitext&format=json`（发一个说明性的 `User-Agent`） |
 | [warcraft3.info](https://warcraft3.info/) | 引擎机制文章（英雄 XP、伤害等） | JS 渲染 —— WebFetch 只返回标题；经 WebSearch 摘要读 |
@@ -41,7 +41,7 @@ MPQ 文件清单把它定下来了）。
 —— 而 382°/s 的"上限"来自
 [thread 300224](https://www.hiveworkshop.com/threads/unit-turning-mechanics.300224/)，
 一经实测发现它是另一样东西
-（[`turning.md`](../turning.md)）。
+（[`turning.md`](turning.md)）。
 Hive 如今坐在一道浏览器 `User-Agent`
 也不再能过的 Cloudflare 检查后：
 在真实浏览器里打开帖子。
@@ -62,7 +62,7 @@ by **Boris_Spider**
 —— 外加唯一一条一揽子排除（变形技能）
 以及"一次自动施法的 AI 使用与它的自动施法是同一事件"这一观察。
 它是 [`src/ai/casting.ts`](../../src/ai/casting.ts)
-背后的全部来源；见 [`melee-ai.md`](../melee-ai.md)。
+背后的全部来源；见 [`melee-ai.md`](melee-ai.md)。
 **坑：** 若干条目列出时没有记录触发器（一个光秃秃的破折号），
 少数在回复里有争议
 （Frost Nova 的 "every cool down"、
@@ -301,7 +301,7 @@ chrome 把截图的软度定在
 - **引擎内部 / `Game.dll` 结构。**
   [Reverse Engineer Game.dll thread (268718)](https://www.hiveworkshop.com/threads/reverse-engineer-game-dll.268718/)
   —— 本地归档在
-  [`reverse-engineering/game-dll-thread.md`](../reverse-engineering/game-dll-thread.md)。
+  [`reverse-engineering/game-dll-thread.md`](reverse-engineering/game-dll-thread.md)。
   用户 **A Void** 从 `Game.dll` 里
   dump 出 C++ 源码字符串和
   `Game.pdb` 源码树，
@@ -320,7 +320,7 @@ chrome 把截图的软度定在
   摆放对象 `.doo`、信息 `.w3i`、
   触发器 `.j`/`.wtg`/`.wct`/`.wts`、
   `.w3u`…`.w3q` 对象数据表，等等）。
-  写在 [`wc3-data-formats.md`](../wc3-data-formats.md)
+  写在 [`wc3-data-formats.md`](wc3-data-formats.md)
   的 **Maps** 一节
   （与附带地图交叉核对、
   注明了 OpenWar3 的解析器）。
@@ -336,7 +336,7 @@ chrome 把截图的软度定在
   - [Collision Size](https://www.hiveworkshop.com/threads/collision-size.309631/)
   - [Pathing/collision size values into real values](https://www.hiveworkshop.com/threads/pathing-collision-size-values-into-real-values.271205/)
 - **野怪营地行为**
-  —— 索引在 [`creeps.md`](../creeps.md)，
+  —— 索引在 [`creeps.md`](creeps.md)，
   它把每条规则引在对应代码旁。
   [warcraft3.info 176, "Interacting With Creeps"](https://warcraft3.info/articles/176/interacting-with-creeps)
   （威胁/改目标规则、
@@ -382,7 +382,7 @@ chrome 把截图的软度定在
   四个起始 Unit Score、
   "Units Killed … ignores denies"、
   Tech Percentage 的按种族分母。
-  写在 [`score-screen.md`](../score-screen.md)。
+  写在 [`score-screen.md`](score-screen.md)。
   坑：该页 JS 渲染、
   普通抓取下 body 为空
   —— 改读 `/api/v1/articles/394`。
@@ -441,7 +441,7 @@ chrome 把截图的软度定在
 对引擎的 JASS 那一侧
 —— 地图 `war3map.j` 所用的语言
 和引擎所跑的 `common.j`/`blizzard.j` 库
-（见 [`phase7-triggers-jass-plan.md`](../phase7-triggers-jass-plan.md)
+（见 [`phase7-triggers-jass-plan.md`](phase7-triggers-jass-plan.md)
 里的解释器计划）。
 **与别处同一条规则：
 用户自己安装里的
@@ -466,4 +466,4 @@ MPQ 是给 parser 的。
 | [**Jassbot** (lep.nrw/jassbot)](https://lep.nrw/jassbot/) | 一个架在 JASS2 标准 API 上的 **Hoogle 式搜索引擎** —— 索引 `common.j`、`blizzard.j`、`common.ai`；按名字*或按类型签名*（`takes handle returns integer`）搜 | 实现 `natives/` 时快速查 native/BJ —— 按名字找一个 native，或发现某个形状的全部函数。也有 CLI + GitHub 上的开放数据集。它索引的是**某个**补丁的脚本、未必是我们的 —— 依赖其签名前先与我们已挂载的安装核对 |
 | [**"Game & Editor — Facts Megathread"**（hiveworkshop 375905）](https://www.hiveworkshop.com/threads/375905/)，mdl 作 | 一百多条关于 native、命令、事件、伤害、UI 和编辑器的短结论，每一条都**在运行中的游戏里量过**（Reforged 3.0.x），并注明所见版本 | 我们手上关于一个 native 在*调用内部*做了什么的最好来源。**它重新编过号**：从 69 条扩到 108 条时（2026-12-19）改了号，所以这里不带编号的引用用的是旧编号，后面的会说"108-fact 编号"。它是 Reforged 的，凡 1.30.4 自己的数据与之相左处，以数据为准。最后核对 2026-12-22，对着 12 月 20 日的编辑 |
 | [**thehelper.net "JASS: Basic Tutorial"** (view=25715)](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php?view=25715) | 一份**初学者教程** —— 函数调用、局部/全局变量（`udg_` 全局前缀、`bj_`/`gg_` 惯例）、自定义函数、注释（`//`）、运算符 | 用来认清手写与 GUI 编译出的地图脚本实际长什么样（我们将在 `war3map.j` 里遇到的变量命名惯例），不是规范。深度上让位给上面的 JASS Manual |
-| [**thehelper.net World Editor / Triggers tutorials**](https://world-editor-tutorials.thehelper.net/triggers.php) —— [教程索引](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php) · [FAQ](https://world-editor-tutorials.thehelper.net/faq.php) | 最完整的 **GUI 触发器*语义***目录 —— 每个 Event / Condition / Action 实际做什么（浮动文字、区域、单位组、等待、镜头、过场），即我们的解释器所跑 native 的人间含义 | 触发器工作（[`triggers.md`](../triggers.md)、议题 #33）在*行为*上倚靠的参考：当一个 native 的职责从 `common.j` 看不出来时，这里解释对应 GUI 动作本该做什么。较老的页假设经典 WE；我们所镜像的是*效果*、与真实脚本 + 游戏交叉核对。普通抓取被挡时带真实浏览器 `User-Agent` 取 |
+| [**thehelper.net World Editor / Triggers tutorials**](https://world-editor-tutorials.thehelper.net/triggers.php) —— [教程索引](https://world-editor-tutorials.thehelper.net/cat_usersubmit.php) · [FAQ](https://world-editor-tutorials.thehelper.net/faq.php) | 最完整的 **GUI 触发器*语义***目录 —— 每个 Event / Condition / Action 实际做什么（浮动文字、区域、单位组、等待、镜头、过场），即我们的解释器所跑 native 的人间含义 | 触发器工作（[`triggers.md`](triggers.md)、议题 #33）在*行为*上倚靠的参考：当一个 native 的职责从 `common.j` 看不出来时，这里解释对应 GUI 动作本该做什么。较老的页假设经典 WE；我们所镜像的是*效果*、与真实脚本 + 游戏交叉核对。普通抓取被挡时带真实浏览器 `User-Agent` 取 |
