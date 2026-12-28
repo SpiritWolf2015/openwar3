@@ -190,7 +190,7 @@ rawcode 字面量（`'hfoo'` → int）、
 无闭包、无类。
 形式语法/类型/数组上限规则
 以及可检索的 native API，
-见 [`REFERENCES.md`](../REFERENCES.md#jass-scripting-references)
+见 [`REFERENCES.md`](REFERENCES.md#jass-scripting-references)
 里的 **JASS scripting references**
 （JASS Manual 的 BNF 给 parser；
 Jassbot 用于 native 查找）

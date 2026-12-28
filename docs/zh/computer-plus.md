@@ -2153,7 +2153,7 @@ pass 都不可见、且理应如此：`applyHarvest` 把它算作已在岗（每
 `SetPeonsRepair(true)` 在 `StandardAI` 里是无条件的（common.ai 792），所以这是 Computer+
 在暴雪 computer 上没什么可改进的少数地方之一：它在座位时、每个难度设同一个 flag。
 它背后的 pass 住在 native 所属的共享库层（`AiPlayer.applyRepairs`），并在
-[`melee-ai.md`](../melee-ai.md#setpeonsrepair--every-melee-computer-repairs-at-every-difficulty)
+[`melee-ai.md`](melee-ai.md#setpeonsrepair--every-melee-computer-repairs-at-every-difficulty)
 里描述 —— 大厅优先（按 `UnitBalance` 自己的 `TownHall` 类、不是一张种族清单）、**永远两个
 工人**、且空闲工人先于伐木工先于矿工，因为金子是上面阶梯每个别的行被买所用的。
 

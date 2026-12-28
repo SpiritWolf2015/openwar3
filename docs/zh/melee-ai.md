@@ -248,7 +248,7 @@ call HarvestWood(0,15)     // …然后其余所有人进森林
 AI 镜像 `SimWorld.issueGoldWork`
 而非猜测。
 
-## `SetPeonsRepair` —— 每个 melee 电脑都修、
+## `SetPeonsRepair` —— 每个 melee 电脑都修、<a id="setpeonsrepair--every-melee-computer-repairs-at-every-difficulty"></a>
 在每个难度
 
 ```jass

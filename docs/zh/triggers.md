@@ -187,7 +187,7 @@ main()                                                                          
 - **[world-editor-tutorials.thehelper.net](https://world-editor-tutorials.thehelper.net/triggers.php)** —— 关于 GUI trigger 行为（事件/条件/动作）最完整的目录，issue 指向它来解释 trigger 语义（飘字、region 等）。收录在 [`REFERENCES.md`](../REFERENCES.md)。
 - **[W3X file format spec](https://867380699.github.io/blog/2019/05/09/W3X_Files_Format)** —— 地图归档内各文件的二进制布局（`war3map.j`/`.wtg`/`.wct`/`.w3i`/`war3mapUnits.doo`）。
 - **Warsmash**（开源 Java WC3 引擎）—— 研究它的 JASS 处理学 *行为*，绝不搬其 GPL 代码。
-- **[JASS scripting references](../REFERENCES.md#jass-scripting-references)** —— JASS Manual BNF（语法）+ Jassbot（native 查询）。
+- **[JASS scripting references](REFERENCES.md#jass-scripting-references)** —— JASS Manual BNF（语法）+ Jassbot（native 查询）。
 
 ## 事件运行时（7.4a —— done, headless）
 
