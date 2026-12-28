@@ -7,7 +7,7 @@
 [`AGENTS.md`](../../AGENTS.md)。
 
 有三个文件**不是**当前代码的 how-it-works 参考：
-[`abilities-audit.md`](../abilities-audit.md) 是生成的（不要手改），
+[`abilities-audit.md`](abilities-audit.md) 是生成的（不要手改），
 [`phase7-triggers-jass-plan.md`](phase7-triggers-jass-plan.md) 和
 [`perf-research.md`](perf-research.md) 分别是一份设计记录和一次测量工作的记录。
 下面它们的条目也这么说。
@@ -90,4 +90,4 @@
 - [`match-log.md`](match-log.md) —— 每局都写的纯文本日志。
 - [`perf-logging.md`](perf-logging.md) —— 每局的性能记录。
 - [`perf-research.md`](perf-research.md) —— 性能研究台账（issue #161）：量了什么、落地了什么、撤回了什么。是一份流水台账而不是 how-it-works 页面。
-- [`abilities-audit.md`](../abilities-audit.md) —— 由 `node tools/audit-abilities.mjs` **生成**；不要手改。
+- [`abilities-audit.md`](abilities-audit.md) —— 由 `node tools/audit-abilities.mjs` **生成**；不要手改。

@@ -1,0 +1,981 @@
+# 技能实现审计
+
+[English](../abilities-audit.md) | 简体中文
+
+由 `node tools/audit-abilities.mjs` **生成**
+—— 不要手改表格；
+改那些来源
+（`src/data/abilities.ts` 的 KNOWN_ABILITIES、
+`src/sim/spells.ts` 的 SPELL_HANDLERS/
+AURA_BUFFS、
+`src/sim/orbs.ts` 的 ORB_ABILITIES，
+以及 `src/sim` 其余部分
+加 rts/mapViewer 里的派发/查找点）
+再重跑。
+ground truth 是玩家自己的安装，
+经 `ExtractedData`。
+pre-commit 钩子（`.husky/pre-commit`）
+在某次提交碰到那些来源之一、
+且解包数据在场时重跑它。
+
+状态：
+
+- `x` **done** —— 一个 handler、一条法球注册表项、
+  或别处解析的被动，会派发这个 id。
+- `~` **alias** —— 没有自己的 handler，
+  但其 base `code` 已实现，于是继承该行为。
+- `/` **partial** —— 列在 `KNOWN_ABILITIES` 里
+  （UI 能瞄准它），但还没东西施放它。
+- `-` **retired** —— 后续补丁把它
+  从唯一携带它的原生单位上拿掉。
+- ` ` **todo** —— 未实现。
+
+合计：799 行 —— **alias** 406、**done** 381、
+**passive** 11、**retired** 1。
+
+## 这个安装没有附带的美术路径
+
+AbilityFunc 文件里点名的每个
+`Art`/`Missileart`/`TargetArt`/`Casterart`/
+`SpecialArt`/`Effectart`/`Areaeffectart`
+都拿归档自己的 listfile 核对过。
+这里命中一条，就是运行时一个悄悄缺失的图标或特效
+—— 对一个已实现的技能那是 bug，
+而对一个 `todo` 的，
+是在接上效果之前就该知道的陷阱。
+
+| ID | 名称 | 状态 | 字段 | 路径 |
+|---|---|---|---|---|
+| `Arsp` | Stampede | alias | specialart | `Abilities\Spells\Other\Stampede\MissileDeath.mdl` |
+
+## 现在到哪了，以及怎么接着做
+
+**扫描**已完成：
+下面 799 行全被归类，
+且它们点名的每条美术路径
+都对着归档核对过。
+剩下的是实现。
+
+如何从头到尾加一个：
+
+1. 在 `Units\AbilityData.slk` 里读该行的数字，
+   并读它的 `Data` 列**是什么意思**
+   —— `Units\AbilityMetaData.slk` 的 `useSpecific`
+   经 `UI\WorldEditStrings.txt` 给它们命名。
+   绝不从行为推断一列：Finger of Death 的
+   伤害在 dataC，按别的 nuke 那样读 dataA 会打出 0.25。
+2. 在 `src/data/abilities.ts` 加一条 `KNOWN_ABILITIES`
+   （当且仅当其 AbilityFunc 行有
+   `Orderon`/`Orderoff` 时才是自动施法）。
+   **目标类型不在表里**：`Rng1` 和 `Area1`
+   分不清一个点目标法术与单位目标法术
+   —— Forked Lightning 两者都有、却是对单位施放的，
+   而把它们读成 "point" 正是它一度能瞄准裸地的原因。
+   该技能自己的 **Ubertip** 用文字说了这一点：
+   `[ANfl]` 写着 "a cone of lightning on a target enemy unit"。
+   选之前先读它。**是**数据的是谁可以被打中
+   —— `targs1`，在一个地方读
+   （`src/sim/targeting.ts`），
+   绝不在 handler 里重新抄成 `if (t.flying)`。
+3. 把 handler 加到 `SPELL_HANDLERS`
+   （或 `AURA_BUFFS`，
+   或 `world.ts` 里的被动路径）
+   —— 派发按 base `code`、绝不按 alias。
+4. 往 `tools/sim-*-test.cjs` 加断言并跑 `pnpm sim:test`；
+   重跑 `pnpm data:audit` 刷新本文件。
+
+两条已经证明有用的长期规则：
+
+- **`abilList` 里有不等于可用。**
+  查该技能的 `Requires`
+  —— 那是让 Ultravision 成为一项升级、
+  而非暗夜精灵种族技能的东西。
+- **不要发明数字。**
+  MPQ 与某份参考冲突时，
+  实现数据所说的、并记下这处冲突。
+  还开着的：Cannibalize 的 dataB
+  "Max Hit Points"（800，
+  在原生速率下绑不上），
+  它想要一次对真实客户端的测量来了结
+  —— 见 wc3-ground-truth memory。
+  （Kaboom! 的 dataE
+  "Building Damage Factor"
+  曾以 "100" 列在这里；
+  它是 3，100 是 dataD —— 议题 #355。）
+  又多了一个：
+  Shadow Meld 的 dataB
+  "Day/Night Duration"（2.5）
+  和 dataC "Action Duration"（0.5），
+  它们有**名字**、却没有来源说各自量的是什么。
+  （Root 的 dataD
+  "Uprooted Defense Type"（2）
+  也曾在这单子上；
+  它是 `defenseTypeInt` 的 LARGE，已销账
+  —— 议题 #356。）
+
+morph 一族是一套机制、不是七套。
+每个双形态技能都直白地点名两个单位
+—— DataA "Normal Form Unit"
+和一个 "Alternate Form Unit" 列
+—— 于是 morphing **就是**这个技能，
+而目标单位自己的行提供行为
+（一只钻地的 Crypt Fiend 不能动
+是因为 `ucrm` 的 spd 是 "-"，
+不是因为代码里哪里这么说）。
+`morphToggle` 是通用的、带着它们全部
+—— Burrow、Call to Arms、Bear Form、
+Crow Form、Stone Form、Destroyer Form、
+Submerge 和那些英雄形态
+—— 各自挨着自己的单位被打开，
+因为每个都有自己的一点褶皱
+（一段变形时间、一个旅行形态、
+一个价格、一次落地、
+一个只把**进入**那道门住的冷却
+—— `leavesForm`）。
+留意列：替代形态在 Abur 上是 UnitID1、
+在 Amil 上是 DataB，
+因为 AbilityMetaData 按技能命名各列
+（见 `altFormOf`）。
+
+审计时发现的、
+**不是**技能行的已知缺口：
+
+- 渲染器：一个在**同一**模型里有两个形态的单位
+  需要在运行时选定的 `alternate` animProps
+  （`SimUnit.altModel`）
+  —— 已为生根的 Ancients 和钻地单位做了。
+  Ancient Protector 未核实：
+  它的替代 stand 名为 "Stand Walk Alternate"，
+  读起来像移动形态，
+  于是它那两套可能反过来。
+- 一对 Morph/Morph Alternate 里
+  哪一个是出站 clip 是假定的、没测过。
+
+## 未实现的 base codes，按 alias 扇出
+
+0 个不同的 base `code`
+覆盖那 0 条 todo 行。
+实现一个会清掉由它派生的每一个 alias，
+所以这就是工作回报的顺序。
+其中被一个原生单位或物品**携带**的 0 个
+（UnitAbilities.slk 的 `abilList`/`heroAbilList`、
+ItemData.slk 的 `abilList`）排在前：
+melee 或战役里会碰到它们。
+其余的没有任何东西携带，
+只在自定义地图加上它们时才出现。
+
+| Base | 名称 | 行数 | 携带者 | targs1 | Order | ID |
+|---|---|---|---|---|---|---|
+
+## 被后续补丁移除
+
+| ID | 名称 | 为什么 |
+|---|---|---|
+| `Atwa` | Tornado Wander | 1.32.6 把 Tornado Wander 从 Tornado 上拿掉（src/patches/data/1.32.6.json） |
+
+## 每个技能
+
+表格是生成数据：技能名、代码、列名与注释保留英文原文，
+与[英文版](../abilities-audit.md)逐行对应。
+
+| | ID | Code | 名称 | 种族 | H | I | targs1 | Art | Order | 注释 |
+|---|---|---|---|---|---|---|---|---|---|---|
+| x | `Aadm` | `Aadm` | Abolish Magic | nightelf |  |  | air,ground,ward,invu,vuln,tree | 1 | autodispel | Abolish Magic |
+| ~ | `ACd2` | `Aadm` | Abolish Magic | creeps |  |  | air,ground,ward,invu,vuln,tree | 1 | autodispel | Abolish Magic (Creep, 1,2 pos) |
+| ~ | `ACdm` | `Aadm` | Abolish Magic | creeps |  |  | air,ground,ward,invu,vuln,tree | 1 | autodispel | Abolish Magic (Creep) |
+| ~ | `Andm` | `Aadm` | Abolish Magic | naga |  |  | air,ground,ward,invu,vuln,tree | 1 | autodispel | Abolish Magic(naga) |
+| x | `Aabs` | `Aabs` | Absorb Mana | undead |  |  | player,vuln,invu | 1 | absorbmana | Absorb Mana |
+| x | `ANab` | `ANab` | Acid Bomb | creeps | H |  | ground,enemy,neutral,organic,air | 1 | acidbomb | Alchemist - Acid Bomb |
+| ~ | `ACss` | `AEsh` |  | creeps |  |  | ground,air,enemy,neutral | 1 | shadowstrike | Shadow Strike(Creep) |
+| x | `Amls` | `Amls` | Aerial Shackles | human |  |  | air,enemy,organic |  | magicleash | Aerial Shackles |
+| ~ | `AIad` | `AHad` |  | other |  | I | air,ground,friend,self,vuln,invu | 1 |  | ItemAuraDevotion |
+| ~ | `AIae` | `AOae` |  | other |  | I | air,ground,friend,self,vuln,invu | 1 |  | ItemAuraEndurance |
+| ~ | `AIar` | `AEar` |  | other |  | I | air,ground,friend,self,vuln,invu | 1 |  | ItemAuraTrueshot |
+| ~ | `AIau` | `AUau` |  | other |  | I | air,ground,friend,self,vuln,invu | 1 |  | ItemAuraUnholy |
+| ~ | `AIav` | `AUav` |  | other |  | I | air,ground,friend,self,vuln,invu,organic | 1 |  | ItemAuraVampiric |
+| ~ | `AIba` | `AHab` |  | other |  | I | air,ground,friend,self,vuln,invu | 1 |  | ItemAuraBrilliance |
+| ~ | `AIcd` | `AOac` |  | other |  | I | air,ground,friend,self,vuln,invu | 1 |  | ItemAuraCommand |
+| ~ | `AIin` | `AUin` |  | other |  | I | ground,structure,debris,enemy,neutral | 1 | inferno | ItemInferno |
+| x | `Aimp` | `Aimp` |  | nightelf |  |  |  |  |  | Impaling Bolt |
+| ~ | `AIrn` | `AIrm` |  | other |  | I |  |  |  | ItemRegenMana lesser |
+| ~ | `AIx3` | `AIab` |  | other |  | I |  |  |  | (All + 3) |
+| ~ | `AIx4` | `AIab` |  | other |  | I |  |  |  | (All + 4) |
+| x | `Aalr` | `Aalr` | Alarm | other |  |  | air,ground,enemy,vuln,invu |  |  | Alarm |
+| x | `Aast` | `Aast` | Ancestral Spirit | orc |  |  | ground,player,dead | 2 |  | Ancestral Spirit |
+| x | `ACad` | `ACad` | Animate Dead | creeps |  |  | air,ground,dead | 1 | animatedead | Animate Dead (creep) |
+| x | `AUan` | `AUan` | Animate Dead | undead | H |  | air,ground,dead | 1 | animatedead | Death Knight - Animate Dead |
+| x | `Ansp` | `Ansp` |  | creeps |  |  |  |  |  | Neutral Spies |
+| ~ | `Aam2` | `Aams` | Anti-magic Shell | undead |  |  | air,ground,vuln,invu,friend,self |  | antimagicshell | Anti-magic Shield (Matrix) |
+| x | `Aams` | `Aams` | Anti-magic Shell | undead |  |  | air,ground,vuln,invu |  | antimagicshell | Anti-magic Shield |
+| ~ | `ACam` | `Aams` | Anti-magic Shell | creeps |  |  | air,ground,vuln,invu |  | antimagicshell | Anti-magic Shield (creep) |
+| x | `Adda` | `Adda` | AOE damage upon death | other |  |  | ground,structure,debris,enemy,ward |  |  | Death Damage (sapper) |
+| ~ | `Amnx` | `Adda` | AOE damage upon death | other |  |  | ground,structure,debris,enemy |  |  | Death Damage (mine) |
+| ~ | `Amnz` | `Adda` | AOE damage upon death | other |  |  | ground,structure,debris,enemy |  |  | Death Damage (mine BIG) |
+| x | `Aatk` | `Aatk` | Attack | other |  |  |  |  |  | Attack |
+| x | `Aamk` | `Aamk` | Attribute Bonus | creeps | H |  |  |  | attributemodskill | Attribute Modifier Skill |
+| x | `Aabr` | `Aabr` | Aura of Blight | undead |  |  | ground,air,organic,vuln,invu,friend,neutral | 1 |  | Aura - Regeneration (Statue) |
+| x | `AHav` | `AHav` | Avatar | human | H |  |  | 1 | avatar | Mountain King - Avatar |
+| ~ | `ANav` | `AHav` | Avatar | other | H |  |  |  | avatar | Avatar(Garithos) |
+| ~ | `ACbn` | `AHbn` | Banish | creeps |  |  | air,ground,nonsapper,organic |  | banish | Banish(Creep) |
+| x | `AHbn` | `AHbn` | Banish | human | H |  | air,ground,nonsapper,organic |  | banish | Blood Mage - Banish |
+| x | `Aroc` | `Aroc` | Barrage | human |  |  | air,enemy | 1 |  | Rocket Attack |
+| ~ | `ACbh` | `AHbh` | Bash | creeps |  |  | ground |  | bash | Bash (creep) |
+| x | `AHbh` | `AHbh` | Bash | human | H |  | ground,air |  | bash | Mountain King - Bash |
+| ~ | `AIbx` | `AHbh` | Bash | other |  | I | ground,organic |  | bash | Bash (item) |
+| ~ | `ANbh` | `AHbh` | Bash | creeps |  |  | ground |  | bash | Bash (Beastmaster Bear) |
+| x | `ANbr` | `ANbr` | Battle Roar | creeps | H |  | air,ground,friend,self | 1 | battleroar | Battle Roar |
+| x | `Abtl` | `Abtl` | Battle Stations | orc |  |  | ground,player,vuln,invu |  | battlestations | Battlestations |
+| ~ | `Sbtl` | `Abtl` | Battle Stations | orc |  |  | ground,player,vuln,invu |  | battlestations | Battlestations (Chaos) |
+| x | `Abrf` | `Abrf` | Bear Form | nightelf |  |  |  |  | bearform | Bearform |
+| x | `Absk` | `Absk` | Berserk | orc |  |  |  |  | berserk | Beserk |
+| ~ | `AIxk` | `Absk` | Berserk | other |  | I |  | 1 | berserk | Beserk (item) |
+| ~ | `Sbsk` | `Acha` | Berserker Upgrade | orc |  |  |  |  |  | Berserker Upgrade |
+| x | `AOvd` | `AOvd` | Big Bad Voodoo | orc | H |  | air,ground,friend,vuln,invu |  | voodoo | Shadow Hunter - Voodooo |
+| ~ | `ACbk` | `ANba` | Black Arrow | creeps |  |  | air,ground,enemy,organic,neutral | 1 | blackarrow | Black Arrow (melee, creep) |
+| x | `ANba` | `ANba` | Black Arrow | creeps | H |  | air,ground,enemy,organic,neutral | 1 | blackarrow | Dark Ranger - Black Arrow |
+| x | `AOww` | `AOww` | Bladestorm | orc | H |  | ground,structure,debris,enemy,neutral |  | whirlwind | Blade Master - Bladestorm |
+| x | `Abdl` | `Abli` | Blight Dispel Large | other |  |  |  |  |  | Blight Dispel (Large) |
+| x | `Abds` | `Abli` | Blight Dispel Small | other |  |  |  |  |  | Blight Dispel (Small) |
+| x | `Abgl` | `Abli` | Blight Growth Large | undead |  |  |  |  |  | Blight Growth (Large) |
+| x | `Abgs` | `Abli` | Blight Growth Small | undead |  |  |  |  |  | Blight Growth (Small) |
+| x | `Ablp` | `Ablp` | Blight Placement | other |  | I |  |  |  | BlightPlacement |
+| x | `Abgm` | `Abgm` | Blighted Gold Mine Ability | undead |  |  |  | 1 |  | Blighted Gold mine |
+| x | `AEbl` | `AEbl` | Blink | nightelf | H |  |  | 2 | blink | Warden - Blink |
+| ~ | `ANbl` | `AEbl` | Blink | nightelf | H |  |  | 2 | blink | Blink(Beastmaster Bear) |
+| ~ | `AIbk` | `AEbl` | Blink (Item Version) | other |  | I |  | 2 | blink | Blink (Item) |
+| ~ | `ACbz` | `AHbz` | Blizzard | creeps |  |  |  |  | blizzard | Blizzard (creep) |
+| x | `AHbz` | `AHbz` | Blizzard | human | H |  |  |  | blizzard | Arch Mage - Blizzard |
+| x | `Ablo` | `Ablo` | Bloodlust | orc |  |  | air,ground,friend,organic,self,neutral |  | bloodlust | Bloodlust |
+| ~ | `ACbb` | `Ablo` | Bloodlust | creeps |  |  | air,ground,friend,organic,self,neutral |  | bloodlust | Bloodlust (creep, Hotkey B) |
+| ~ | `ACbl` | `Ablo` | Bloodlust | creeps |  |  | air,ground,friend,organic,self,neutral |  | bloodlust | Bloodlust (Creep) |
+| ~ | `ACbc` | `ANbf` | Breath of Fire | creeps |  |  | ground,air | 2 | breathoffire | Breath of Fire(Creep) |
+| x | `ANbf` | `ANbf` | Breath of Fire | creeps | H |  | ground,air,structure | 1 | breathoffire | Brewmaster - Breath of Fire |
+| ~ | `ANcf` | `ANbf` | Breath of Fire | creeps | H |  | ground,air,structure | 1 | breathoffire | Chen - Breath of Fire |
+| x | `ACbf` | `ACbf` | Breath of Frost | creeps |  |  | ground,air | 1 | breathoffire | Breath of Frost(Creep) |
+| ~ | `ACba` | `AHab` | Brilliance Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - Brilliance (creep) |
+| x | `AHab` | `AHab` | Brilliance Aura | human | H |  | air,ground,friend,self,vuln,invu | 1 |  | Arch Mage - Brilliance Aura |
+| x | `AHbu` | `AHbu` | Build (Human) | human |  |  |  |  | humanbuild | Build (Human) |
+| x | `AGbu` | `AGbu` | Build (Naga) | other |  |  |  |  | nagabuild | Build (Naga) |
+| x | `ANbu` | `ANbu` | Build (Neutral) | other |  |  |  |  | build | Build (Neutral) |
+| x | `AEbu` | `AEbu` | Build (Night Elf) | nightelf |  |  |  |  | nightelfbuild | Build (Night Elf) |
+| x | `AObu` | `AObu` | Build (Orc) | orc |  |  |  |  | orcbuild | Build (Orc) |
+| x | `AUbu` | `AUbu` | Build (Undead) | undead |  |  |  |  | undeadbuild | Build (Undead) |
+| ~ | `AIbh` | `AIbl` | Build Tiny Altar of Kings | other |  | I |  |  |  | Build Tiny Altar |
+| ~ | `AIbs` | `AIbl` | Build Tiny Barracks | other |  | I |  |  |  | Build Tiny Barracks |
+| ~ | `AIbb` | `AIbl` | Build Tiny Blacksmith | other |  | I |  |  |  | Build Tiny Blacksmith |
+| x | `AIbl` | `AIbl` | Build Tiny Castle | other |  | I |  |  |  | Build Tiny Castle |
+| ~ | `AIbf` | `AIbl` | Build Tiny Farm | other |  | I |  |  |  | Build Tiny Farm |
+| ~ | `AIbg` | `AIbl` | Build Tiny Great Hall | other |  | I |  |  |  | Build Tiny Great Hall |
+| ~ | `AIbr` | `AIbl` | Build Tiny Lumber Mill | other |  | I |  |  |  | Build Tiny Lumber Mill |
+| ~ | `AIbt` | `AIbl` | Build Tiny Scout Tower | other |  | I |  |  |  | Build Tiny Scout Tower |
+| x | `Atdg` | `Atdg` | Building Damage Aura | naga |  |  | structure,enemy |  |  | TornadoDamage |
+| x | `AIlu` | `AIlu` | Bundle of Lumber | other |  | I |  | 1 |  | GiveLumber        |
+| x | `Abof` | `Abof` | Burning Oil | orc |  |  | ground,enemy,neutral,friend,structure,self | 1 |  | Balls of Fire |
+| ~ | `Abu2` | `Abur` | Burrow | undead |  |  |  |  | burrow | Burrow(scarab lvl 2) |
+| ~ | `Abu3` | `Abur` | Burrow | undead |  |  |  |  | burrow | Burrow(scarab lvl 3) |
+| ~ | `Abu5` | `Abur` | Burrow | creeps |  |  |  |  | burrow | Burrow(Barbed Arachnathid) |
+| x | `Abur` | `Abur` | Burrow | undead |  |  |  |  | burrow | Burrow |
+| x | `Abdt` | `Abdt` | Burrow Detection | other |  |  |  |  |  | Burrow Detection (Flyers) |
+| x | `Amil` | `Amil` | Call to Arms | human |  |  |  |  | militia | Militia |
+| x | `Amic` | `Amic` | Call To Arms | human |  |  |  |  | townbellon | Militia Conversion |
+| x | `Acan` | `Acan` | Cannibalize | undead |  |  | ground,dead,organic |  | cannibalize | Cannibalize |
+| ~ | `ACcn` | `Acan` | Cannibalize | creeps |  |  | ground,dead,organic |  | cannibalize | Cannibalize (creep) |
+| ~ | `Acn2` | `Acan` | Cannibalize | undead |  |  | ground,dead,organic |  | cannibalize | Cannibalize (Abomination) |
+| ~ | `Sch2` | `Amtc` | Cargo Hold | undead |  |  | dead |  |  | Cargo Hold (Meat Wagon) |
+| ~ | `Sch3` | `Acar` | Cargo Hold | other |  |  | ground,friend,vuln,invu,nonsapper |  |  | Cargo Hold (Transport) |
+| ~ | `Sch4` | `Acar` | Cargo Hold | human |  |  | ground,friend,vuln,invu |  |  | Cargo Hold (Tank) |
+| ~ | `Sch5` | `Acar` | Cargo Hold | other |  |  | ground,friend,vuln,invu,nonsapper |  |  | Cargo Hold (Ship) |
+| x | `Abun` | `Abun` | Cargo Hold (Orc Burrow) | orc |  |  | ground,player,vuln,invu |  |  | Cargo Hold (Burrow) |
+| x | `Achd` | `Achd` | Cargo Hold Death | other |  |  | air,ground,ward,vuln,invu |  |  | Cargo Hold Death |
+| x | `AUcb` | `AUcb` | Carrion Beetles | undead | H |  | dead |  | Carrionscarabs | Crypt Lord - Carrion Scarabs |
+| ~ | `ACca` | `AUcs` | Carrion Swarm | creeps |  |  | ground,air | 2 | carrionswarm | Carrion Swarm (creep) |
+| x | `AUcs` | `AUcs` | Carrion Swarm | undead | H |  | ground,air | 2 | carrionswarm | Dreadlord - Carrion Swarm |
+| ~ | `ACcl` | `AOcl` | Chain Lightning | creeps |  |  | air,ground,enemy,neutral,organic | 2 | chainlightning | Chain Lightning (creep) |
+| ~ | `AIcl` | `AOcl` | Chain Lightning | other |  | I | air,ground,enemy,neutral,organic | 2 | chainlightning | Chain Lightning (item) |
+| x | `AOcl` | `AOcl` | Chain Lightning | orc | H |  | air,ground,enemy,neutral,organic | 2 | chainlightning | Farseer - Chain Lightning |
+| x | `AIct` | `AIct` | Change Time of Day | other |  | I |  |  |  | ItemChangeTOD |
+| x | `ANcl` | `ANcl` | Channel | creeps | H |  |  | 3 | channel | Illidan - Channel |
+| x | `Achl` | `Achl` | Chaos Cargo Load | orc |  |  |  |  |  | Chaos Cargo Load |
+| x | `AAns` | `AAns` | Charge Gold and Lumber | creeps |  |  |  |  |  | Neutral Spell |
+| ~ | `ACch` | `ANch` | Charm | creeps |  |  | air,ground,nonhero,enemy,neutral | 1 | charm | Charm |
+| x | `ANch` | `ANch` | Charm | creeps | H |  | air,ground,nonhero,enemy,neutral,organic | 1 | charm | Dark Ranger - Charm |
+| x | `ANcr` | `ANcr` | Chemical Rage | creeps | H |  | self |  | chemicalrage | Alchemist - Chemical Rage |
+| x | `AIgo` | `AIgo` | Chest of Gold | other |  | I |  | 1 |  | GiveGold        |
+| ~ | `AIpr` | `AIrg` | Clarity Potion | other |  | I |  | 1 |  | Potion of Mana Regen(greater) |
+| ~ | `ACce` | `ANca` | Cleaving Attack | creeps |  |  | ground,enemy,neutral | 1 |  | Cleaving Attack (Creep) |
+| x | `ANca` | `ANca` | Cleaving Attack | creeps | H |  | ground,enemy,neutral | 1 |  | Pit Lord - Cleaving Attack |
+| x | `Aclf` | `Aclf` | Cloud | human |  |  | vuln,invu,structure |  | cloudoffog | Cloud of Fog |
+| ~ | `AIfg` | `Aclf` | Cloud of Fog | other |  | I | vuln,invu,structure |  | cloudoffog | Cloud of Fog (Item) |
+| ~ | `ANc1` | `ANcs` | Cluster Rockets | creeps | H |  | air,ground,enemy,neutral,structure | 1 | clusterrockets | Tinkerer - Cluster Rockets (Level 1) |
+| ~ | `ANc2` | `ANcs` | Cluster Rockets | creeps | H |  | air,ground,enemy,neutral,structure | 1 | clusterrockets | Tinkerer - Cluster Rockets (Level 2) |
+| ~ | `ANc3` | `ANcs` | Cluster Rockets | creeps | H |  | air,ground,enemy,neutral,structure | 1 | clusterrockets | Tinkerer - Cluster Rockets (Level 3) |
+| x | `ANcs` | `ANcs` | Cluster Rockets | creeps | H |  | air,ground,enemy,neutral,structure | 1 | clusterrockets | Tinkerer - Cluster Rockets (Level 0) |
+| ~ | `ACcw` | `AHca` | Cold Arrows | creeps |  |  | air,ground,enemy,neutral | 1 |  | Cold Arrows (creep) |
+| x | `AHca` | `AHca` | Cold Arrows | creeps | H |  | air,ground,enemy,neutral | 1 |  | Cold Arrows |
+| ~ | `ACac` | `AOac` | Command Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - Command (Creep) |
+| x | `Acmg` | `Acmg` | Control Magic | human |  |  | air,ground,enemy,neutral,ward,organic | 1 | controlmagic | Control Magic |
+| ~ | `AIcm` | `Acmg` | Control Magic | other |  | I | air,ground,enemy,neutral,ward | 2 | spellsteal | Control Magic (item) |
+| x | `Acpf` | `Acpf` | Corporeal Form | orc |  |  |  | 1 | corporealform | Corporeal Form |
+| x | `Acor` | `Acor` | Corrosive Breath | nightelf |  |  | structure | 1 | corrosivebreath | Corrosive Breath |
+| x | `Agyd` | `Agyd` | Create Corpse | undead |  |  |  | 1 |  | Graveyard |
+| ~ | `ACcr` | `Acri` | Cripple | creeps |  |  | air,ground,enemy,organic,neutral |  | cripple | Cripple (creep) |
+| x | `Acri` | `Acri` | Cripple | undead |  |  | air,ground,enemy,organic,neutral |  | cripple | Cripple |
+| ~ | `Scri` | `Acri` | Cripple | undead |  |  | air,ground,enemy,organic,neutral |  | cripple | Cripple (Warlock) |
+| ~ | `ACct` | `AOcr` | Critical Strike | creeps |  |  | air,ground,enemy,neutral |  |  | Critical Strike (creep) |
+| ~ | `AIcs` | `AOcr` | Critical Strike | other |  | I | air,ground,enemy,neutral |  |  | Critical Strike (item) |
+| x | `AOcr` | `AOcr` | Critical Strike | orc | H |  | air,ground,enemy,neutral |  |  | Blade Master - Critical Strike |
+| ~ | `Amrf` | `Arav` | Crow Form | creeps |  |  |  |  | ravenform | Raven Form (Medivh) |
+| ~ | `ACc2` | `AUcs` | Crushing Wave | creeps |  |  | ground,air,structure,enemy,neutral | 2 | carrionswarm | Crushing Wave (Dragon Turtle) |
+| ~ | `ACc3` | `AUcs` | Crushing Wave | creeps |  |  | ground,air,structure,enemy,neutral | 2 | carrionswarm | Crushing Wave (Lesser) |
+| ~ | `ACcv` | `AUcs` | Crushing Wave | creeps |  |  | ground,air,structure,enemy,neutral | 2 | carrionswarm | Crushing Wave |
+| ~ | `ACcs` | `Acrs` | Curse | creeps |  |  | air,ground,enemy,organic,neutral |  | curse | Curse (creep) |
+| x | `Acrs` | `Acrs` | Curse | undead |  |  | air,ground,enemy,organic,neutral |  | curse | Curse |
+| ~ | `ACcy` | `Acyc` | Cyclone | creeps |  |  | ground,enemy,neutral,organic |  | cyclone | Cyclone (creep) |
+| ~ | `Acny` | `Acyc` | Cyclone | naga |  |  | ground,enemy,neutral,organic |  | cyclone | Cyclone (naga) |
+| x | `Acyc` | `Acyc` | Cyclone | nightelf |  |  | ground,enemy,neutral,organic |  | cyclone | Cyclone |
+| ~ | `AIcy` | `Acyc` | Cyclone | other |  | I | ground,enemy,neutral |  | cyclone | Cyclone |
+| ~ | `SCc1` | `Acyc` | Cyclone | creeps |  |  | ground,enemy,neutral,organic |  | cyclone | Cyclone (Cenarius) |
+| x | `ANdc` | `ANdc` | Dark Conversion | creeps | H |  | air,ground,organic,nonhero |  | darkconversion | Malganis - Dark Conversion |
+| ~ | `SNdc` | `ANdc` | Dark Conversion | creeps | H |  | air,ground,organic,nonhero |  | darkconversion | Dark Conversion (Fast) |
+| x | `ANdp` | `ANdp` | Dark Portal | creeps | H |  |  | 1 |  | Dark Portal |
+| x | `AUdr` | `AUdr` | Dark Ritual | undead | H |  | air,ground,player,nonhero,vuln,invu | 2 | darkritual | Lich - Dark Ritual |
+| x | `AUds` | `AUds` | Dark Summoning | other |  | I | air,ground,vuln,invu,player | 3 | darksummoning | Dark Summoning |
+| x | `AUdd` | `AUdd` | Death And Decay | undead | H |  | air,ground,structure,ward |  | deathanddecay | Lich - Death and Decay |
+| ~ | `SNdd` | `AUdd` | Death And Decay | creeps | H |  | air,ground,structure,ward |  | deathanddecay | Super Death and Decay |
+| ~ | `ACdc` | `AUdc` | Death Coil | creeps |  |  | air,ground,organic,notself,invu,vuln | 2 | deathcoil | Death Coil (creep) |
+| x | `AUdc` | `AUdc` | Death Coil | undead | H |  | air,ground,organic,notself,invu,vuln,nonancient | 2 | deathcoil | Death Knight - Death Coil |
+| ~ | `AIdp` | `AUdp` | Death Pact | other |  | I | air,ground,player,nonhero,invu,vuln | 2 | deathpact | Death Pact (item) |
+| x | `AUdp` | `AUdp` | Death Pact | undead | H |  | air,ground,player,nonhero,invu,vuln | 2 | deathpact | Death Knight - Death Pact |
+| x | `Adef` | `Adef` | Defend | human |  |  | air,ground,structure,debris,neutral,enemy,ward,vuln,invu | 1 | defend | Defend |
+| x | `AIdd` | `AIdd` | Defend, Passive Defense | other |  | I | vuln,invu | 1 | defend | Defend (Item) |
+| ~ | `ANd1` | `ANde` | Demolish | creeps | H |  | enemy,structure |  | demolish | Tinkerer - Demolish (Level 1) |
+| ~ | `ANd2` | `ANde` | Demolish | creeps | H |  | enemy,structure |  | demolish | Tinkerer - Demolish (Level 2) |
+| ~ | `ANd3` | `ANde` | Demolish | creeps | H |  | enemy,structure |  | demolish | Tinkerer - Demolish (Level 3) |
+| x | `ANde` | `ANde` | Demolish | creeps | H |  | enemy,structure |  | demolish | Tinkerer - Demolish (Level 0) |
+| x | `Aave` | `Aave` | Destroyer Form | undead |  |  |  |  | sphinxform | Avenger Form |
+| ~ | `Adt1` | `Adet` | Detector | orc |  |  | vuln,invu |  |  | Detect (Sentry Ward) |
+| x | `Adtn` | `Adtn` | Detonate | nightelf |  |  | air,ground,ward,invu,vuln,tree | 2 | detonate | Detonate |
+| ~ | `ACav` | `AHad` | Devotion Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - Devotion (Creep) |
+| x | `AHad` | `AHad` | Devotion Aura | human | H |  | air,ground,friend,self,vuln,invu | 1 |  | Paladin - Devotion Aura |
+| x | `ACdv` | `ACdv` | Devour | creeps |  |  | ground,nonhero,enemy,organic,neutral |  | creepdevour | Devour (Dragon Creep) |
+| x | `Adev` | `Adev` | Devour | orc |  |  | ground,nonhero,enemy,organic,neutral | 1 | devour | Devour |
+| x | `Advc` | `Advc` | Devour Cargo | orc |  |  | ground,enemy,neutral,vuln,invu |  |  | Cargo Hold (Devour) |
+| ~ | `ACde` | `Advm` | Devour Magic | creeps |  |  | air,ground,ward,invu,vuln,tree | 1 |  | Devour Magic(creep) |
+| x | `Advm` | `Advm` | Devour Magic | undead |  |  | air,ground,ward,invu,vuln,tree | 2 |  | Devour Magic |
+| ~ | `Aap1` | `Aapl` | Disease Cloud | undead |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Abomination) |
+| ~ | `Aap2` | `Aapl` | Disease Cloud | undead |  |  | ground,enemy,organic,neutral |  |  | Aura - Plague (Plague Ward) |
+| ~ | `Aap3` | `Aapl` | Disease Cloud | creeps |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Creep) |
+| ~ | `Aap4` | `Aapl` | Disease Cloud | creeps |  |  | ground,enemy,organic,neutral | 1 |  | Aura - Plague (Creep gfx) |
+| x | `Apts` | `Apts` | Disease Cloud | undead |  |  | ground,enemy,structure,debris,tree,wall,organic,neutral |  |  | Plague Toss |
+| x | `Adch` | `Adch` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,enemy | 1 |  | Disenchant(old) |
+| ~ | `Adcn` | `Adis` | Disenchant | orc |  |  | air,ground,ward,invu,vuln,tree | 1 |  | Disenchant(new) |
+| x | `Adec` | `Adec` | Dismount | nightelf |  |  |  |  | decouple | Decouple |
+| x | `Adis` | `Adis` | Dispel Magic | human |  |  | air,ground,ward,invu,vuln,tree | 2 | dispel | Dispel Magic |
+| ~ | `Adsm` | `Adis` | Dispel Magic | creeps |  |  | air,ground,ward,invu,vuln,tree | 2 | dispel | Dispel Magic (creep) |
+| ~ | `ACds` | `AHds` | Divine Shield | creeps |  |  | vuln,invu |  | divineshield | Divine Shield (creep) |
+| x | `AHds` | `AHds` | Divine Shield | human | H |  | invu,vuln |  | divineshield | Paladin - Divine Shield |
+| x | `ANdo` | `ANdo` | Doom | creeps | H |  | air,ground,nonhero,organic |  | doom | Pit Lord - Doom |
+| x | `Amed` | `Amed` | Drop Corpse | undead |  |  |  |  | unloadcorpse | Meat Drop |
+| x | `Atdp` | `Atdp` | Drop Pilot | human |  |  |  |  |  | Drop Pilot |
+| ~ | `Acdb` | `ANdb` | Drunken Brawler | creeps | H |  |  |  |  | Chen- Drunken Brawler |
+| x | `ANdb` | `ANdb` | Drunken Brawler | creeps | H |  |  |  |  | Brewmaster - Drunken Brawler |
+| ~ | `Acdh` | `ANdh` | Drunken Haze | creeps | H |  | air,ground,enemy,organic,neutral | 1 | drunkenhaze | Chen - Drunken Haze |
+| x | `ANdh` | `ANdh` | Drunken Haze | creeps | H |  | air,ground,enemy,organic,neutral | 1 | drunkenhaze | Brewmaster - Drunken Haze |
+| x | `AItb` | `AItb` | Dust of Appearance | other |  | I | air,ground,ward,enemy,neutral,vuln,invu | 1 |  | Dust of Appearance |
+| x | `AOeq` | `AOeq` | Earthquake | orc | H |  | ground,structure,debris,tree |  | earthquake | Farseer - Earthquake |
+| ~ | `SNeq` | `AOeq` | Earthquake | creeps | H |  | ground,structure,debris,tree |  | earthquake | Super Earthquake |
+| x | `Aeat` | `Aeat` | Eat Tree | nightelf |  |  | tree | 1 | eattree | Eat Tree |
+| ~ | `Aegr` | `AIdd` | Elune's Grace | nightelf |  |  | vuln,invu |  |  | Elune's Grace |
+| x | `AOae` | `AOae` | Endurance Aura | orc | H |  | air,ground,friend,self,vuln,invu | 1 |  | Chieftain - Endurance Aura |
+| ~ | `AOr2` | `AOae` | Endurance Aura | orc | H |  | air,ground,friend,self,vuln,invu | 1 |  | Cairne - Endurance Aura |
+| ~ | `SCae` | `AOae` | Endurance Aura | creeps |  |  | air,ground,friend,self | 1 |  | Aura - Endurance (Creep) |
+| x | `ANeg` | `ANeg` | Engineering Upgrade | creeps | H |  |  |  | engineeringupgrade | Tinkerer - Engineering Upgrade |
+| ~ | `ACen` | `Aens` | Ensnare | creeps |  |  | ground,air,enemy,nonhero,neutral | 1 | ensnare | Ensnare (Creep) |
+| x | `Aens` | `Aens` | Ensnare | orc |  |  | ground,air,enemy,neutral | 1 | ensnare | Ensnare |
+| ~ | `ANen` | `Aens` | Ensnare | naga |  |  | ground,air,enemy,neutral | 1 | ensnare | Ensnare(Naga) |
+| x | `Aent` | `Aent` | Entangle Gold Mine | nightelf |  |  |  | 1 | entangle | Entangle |
+| x | `Aegm` | `Aegm` | Entangled Gold Mine Ability | nightelf |  |  |  |  |  | Entangled Gold Mine |
+| x | `AEer` | `AEer` | Entangling Roots | nightelf | H |  | ground,enemy,neutral,organic |  | entanglingroots | Keeper - Entangling Roots |
+| ~ | `Aenr` | `AEer` | Entangling Roots | creeps |  |  | ground,enemy,neutral,nonhero,organic |  | entanglingroots | Entangling Roots (creep) |
+| ~ | `Aenw` | `AEer` | Entangling Roots | creeps |  |  | ground,enemy,neutral,nonhero,organic |  | entanglingroots | Entangling Seaweed |
+| x | `Aven` | `Aven` | Envenomed Spears | orc |  |  | air,ground,organic |  |  | Venom Spears |
+| ~ | `ACvs` | `Aven` | Envenomed Weapons | creeps |  |  | air,ground,organic |  |  | Venom Spears (Creep) |
+| x | `Arpl` | `Arpl` | Essence of Blight | undead |  |  | ground,air,friend,self,organic,vuln,invu | 3 | replenishlife | Replenish (Life) |
+| x | `Aetl` | `Aetl` | Ethereal | nightelf |  |  |  |  |  | Ethereal |
+| x | `Aetf` | `Aetf` | Ethereal Form | orc |  |  |  | 1 | etherealform | Ethereal Form |
+| ~ | `ACes` | `AEev` | Evasion | creeps |  |  |  |  |  | Evasion (creep 100%) |
+| ~ | `ACev` | `AEev` | Evasion | creeps |  |  |  |  |  | Evasion (creep) |
+| x | `AEev` | `AEev` | Evasion | nightelf | H |  |  |  |  | Demon Hunter - Evasion |
+| ~ | `AIev` | `AEev` | Evasion | other |  | I |  |  |  | Evasion |
+| x | `Aexh` | `Aexh` | Exhume Corpses | undead |  |  |  |  |  | Exhume |
+| x | `ANfy` | `ANfy` | Factory | creeps |  |  |  |  |  | Factory |
+| ~ | `ACff` | `Afae` | Faerie Fire | creeps |  |  | air,ground,enemy,neutral |  | faeriefire | Faerie Fire (creep) |
+| ~ | `Afa2` | `Afae` | Faerie Fire | nightelf |  |  | air,ground,enemy,neutral |  | faeriefire | Faerie Fire |
+| x | `Afae` | `Afae` | Faerie Fire | nightelf |  |  | air,ground,enemy,neutral |  | faeriefire | Faerie Fire |
+| x | `AEfk` | `AEfk` | Fan of Knives | nightelf | H |  | air,ground,enemy,organic | 2 | fanofknives | Warden - Fan of Knives |
+| x | `AOfs` | `AOfs` | Far Sight | orc | H |  |  |  | farsight | Farseer - Far Sight |
+| ~ | `Afbb` | `Afbk` | Feedback | creeps |  |  | air,ground,enemy,neutral | 1 |  | Feedback (Spirit Beast) |
+| x | `Afbk` | `Afbk` | Feedback | human |  |  | air,ground,enemy,neutral | 1 |  | Feedback |
+| ~ | `Afbt` | `Afbk` | Feedback | human |  |  | air,ground,enemy,neutral | 1 |  | Feedback(Arcane Tower) |
+| ~ | `ACs7` | `AOsf` | Feral Spirit | creeps | H |  |  | 1 | spiritwolf | Feral Spirit (Akama) |
+| ~ | `ACs9` | `AOsf` | Feral Spirit | creeps |  |  |  | 1 | spiritwolf | Feral Spirit (creep - pig) |
+| ~ | `ACsf` | `AOsf` | Feral Spirit | creeps |  |  |  | 1 | spiritwolf | Feral Spirit (creep) |
+| x | `AOsf` | `AOsf` | Feral Spirit | orc | H |  |  | 1 | spiritwolf | Farseer - Spirit Wolf |
+| ~ | `Afod` | `ANfd` | Finger of Death | creeps |  |  | air,ground,nonhero,structure,ancient,nonancient | 1 |  | Finger of Death |
+| ~ | `AIfz` | `ANfd` | Finger of Death | other |  | I | air,ground,enemy,organic,neutral | 1 |  | Finger of Death (item) |
+| x | `ANfd` | `ANfd` | Finger of Death | creeps | H |  | air,ground,nonhero,structure,ancient,nonancient | 1 |  | Finger of Death |
+| ~ | `ACf3` | `ANfd` | Finger of Pain | creeps |  |  | air,ground,nonhero,structure,ancient,nonancient | 1 |  | Finger of Pain (2,1 Button) |
+| ~ | `ACfd` | `ANfd` | Finger of Pain | creeps |  |  | air,ground,nonhero,structure,ancient,nonancient | 1 |  | Finger of Pain |
+| ~ | `ACfb` | `ANfb` | Firebolt | creeps |  |  | air,ground,organic,enemy,neutral | 1 |  | Fire Bolt (creep) |
+| x | `ANfb` | `ANfb` | Firebolt | creeps | H |  | air,ground,organic,enemy,neutral | 1 |  | Fire Bolt |
+| ~ | `Awfb` | `ANfb` | Firebolt | creeps |  |  | air,ground,organic,enemy,neutral | 1 |  | Fire Bolt (warlock) |
+| x | `Aflk` | `Aflk` | Flak Cannons | human |  |  | air,enemy,neutral | 2 |  | Flak Cannon |
+| ~ | `ACfs` | `AHfs` | Flame Strike | creeps |  |  | ground,enemy,neutral,friend,structure,self | 2 | flamestrike | Flame Strike (Creep) |
+| x | `AHfs` | `AHfs` | Flame Strike | human | H |  | ground,enemy,neutral,friend,structure,self,tree,debris | 2 | flamestrike | Blood Mage - Flame Strike |
+| ~ | `ANfs` | `AHfs` | Flame Strike | creeps |  |  | ground,enemy,neutral,friend,structure,self | 2 | flamestrike | Flame Strike (Improved Creep) |
+| x | `Afla` | `Afla` | Flare | human |  |  |  | 1 | flare | Flare |
+| x | `AIfa` | `AIfa` | Flare Gun | other |  | I |  | 1 |  | FlareGun |
+| x | `Agyb` | `Agyb` | Flying Machine Bombs | human |  |  |  |  |  | Gyrocopter Bombs |
+| ~ | `ACfr` | `AEfn` | Force of Nature | creeps |  |  | tree |  | forceofnature | Force of Nature (creep) |
+| x | `AEfn` | `AEfn` | Force of Nature | nightelf | H |  | tree |  | forceofnature | Keeper - Force of Nature |
+| ~ | `ACfl` | `ANfl` | Forked Lightning | creeps |  |  | air,ground,enemy,neutral,organic | 1 | forkedlightning | Forked Lightning(creep) |
+| x | `ANfl` | `ANfl` | Forked Lightning | creeps | H |  | air,ground,enemy,neutral,organic | 1 | forkedlightning | Sea Witch - Forked Lightning |
+| x | `Afsh` | `Afsh` | Fragmentation Shards | human |  |  | ground,enemy,neutral | 1 |  | Frag Shards |
+| x | `Afrz` | `Afrz` | Freezing Breath | undead |  |  | structure,enemy | 1 | freezingbreath | Freezing Breath |
+| x | `Afzy` | `Afzy` | Frenzy | creeps |  |  | air,ground,self |  | frenzy | Frenzy |
+| ~ | `ACf2` | `AUfu` | Frost Armor | creeps |  |  | air,ground,friend,self,neutral |  | frostarmor | Frost Armor (creep,autocast) |
+| ~ | `ACfa` | `AUfa` | Frost Armor | creeps |  |  | air,ground,friend,self,neutral |  | frostarmor | Frost Armor (creep,old) |
+| ~ | `ACfu` | `AUfu` | Frost Armor | naga |  |  | air,ground,friend,self,neutral |  | frostarmor | Frost Armor (Autocast, Naga) |
+| x | `AUfa` | `AUfa` | Frost Armor | undead | H |  | air,ground,friend,self,neutral |  | frostarmor | Lich - Frost Armor |
+| x | `AUfu` | `AUfu` | Frost Armor | undead | H |  | air,ground,friend,self,neutral |  | frostarmor | Lich - Frost Armor (Autocast) |
+| ~ | `ANfa` | `AHca` | Frost Arrows | creeps | H |  | air,ground,enemy,neutral | 1 |  | Sea Witch - Frost Arrows |
+| ~ | `Afr2` | `Afra` | Frost Attack | undead |  |  | air,ground | 1 |  | Frost Attack (1,2) |
+| x | `Afra` | `Afra` | Frost Attack | undead |  |  | air,ground | 1 |  | Frost Attack |
+| ~ | `ACcb` | `AHtb` | Frost Bolt | creeps |  |  | air,ground,structure,enemy,neutral | 1 | thunderbolt | Frost Bolt |
+| x | `Afrb` | `Afrb` | Frost Breath | undead |  |  | air,ground | 1 |  | Frost Breath |
+| ~ | `ACfn` | `AUfn` | Frost Nova | creeps |  |  | ground,enemy,air,neutral,organic | 1 | frostnova | Frost Nova (creep) |
+| x | `AUfn` | `AUfn` | Frost Nova | undead | H |  | ground,enemy,air,neutral,organic | 1 | frostnova | Lich - Frost Nova |
+| x | `Aaha` | `Aaha` | Gather | undead |  |  |  |  | harvest | Acolyte Harvest |
+| ~ | `Awh2` | `Awha` | Gather | creeps |  |  | tree,vuln,invu,alive,dead | 1 | harvest | Wisp Harvest (Invulnerable) |
+| x | `Awha` | `Awha` | Gather | nightelf |  |  | tree,alive,dead | 1 | harvest | Wisp Harvest |
+| ~ | `AIp1` | `AIrg` | Generic Item-Rejuv Effect | other |  | I |  |  |  | Potion of Rejuv I |
+| ~ | `AIp2` | `AIrg` | Generic Item-Rejuv Effect | other |  | I |  |  |  | Potion of Rejuv II |
+| ~ | `AIp3` | `AIrg` | Generic Item-Rejuv Effect | other |  | I |  |  |  | Potion of Rejuv III |
+| ~ | `AIp4` | `AIrg` | Generic Item-Rejuv Effect | other |  | I |  |  |  | Potion of Rejuv IV |
+| ~ | `AIp5` | `AIrg` | Generic Item-Rejuv Effect | other |  | I | air,ground,friend,self,organic,vuln,invu | 1 |  | Scroll of Rejuv I |
+| ~ | `AIp6` | `AIrg` | Generic Item-Rejuv Effect | other |  | I | air,ground,friend,self,organic,vuln,invu | 1 |  | Scroll of Rejuv II |
+| x | `Amel` | `Amel` | Get Corpse | undead |  |  | ground,dead,nonhero |  | loadcorpse | Meat Load |
+| x | `Aeth` | `Aeth` | Ghost | undead |  |  |  |  |  | Ghost (Visible) |
+| x | `Agho` | `Agho` | Ghost | undead |  |  |  |  |  | Ghost |
+| ~ | `AIgf` | `AIgl` | Glyph of Fortification | other |  | I |  |  |  | FortificationGlyph |
+| ~ | `AIgu` | `AIgl` | Glyph of Fortification | other |  | I |  |  |  | UltraVisionGlyph |
+| x | `Agld` | `Agld` | Gold Mine ability | other |  |  |  |  |  | Gold Mine |
+| ~ | `APrr` | `AHre` | Greater Rune Resurrection | other |  | I | air,ground,dead,friend | 2 | resurrection | Rune of Greater Resurrection |
+| ~ | `Ansk` | `Assk` | Hardened Skin | naga |  |  | enemy,ally |  |  | Hardened Skin(Naga Turtle) |
+| x | `Assk` | `Assk` | Hardened Skin | nightelf |  |  | enemy,ally |  |  | Hardened Skin |
+| x | `Ahar` | `Ahar` | Harvest | other |  |  | tree,alive,dead |  | harvest | Harvest |
+| ~ | `Ahr2` | `Ahrl` | Harvest | creeps |  |  | tree,alive,dead |  | harvest | Harvest Lumber (Arch ghouls) |
+| ~ | `Ahr3` | `Ahrl` | Harvest | creeps |  |  | tree,alive,dead |  | harvest | Harvest Lumber (shredder) |
+| x | `Ahrl` | `Ahrl` | Harvest | undead |  |  | tree,alive,dead |  | harvest | Harvest Lumber |
+| ~ | `ANha` | `Ahar` | Harvest | other |  |  | tree,alive,dead |  | harvest | Harvest (naga) |
+| x | `Ahea` | `Ahea` | Heal | human |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal |
+| ~ | `Anh1` | `Anhe` | Heal | creeps |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal (Creep Normal) |
+| ~ | `Anh2` | `Anhe` | Heal | creeps |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal (Creep High) |
+| x | `Anhe` | `Anhe` | Heal | creeps |  |  | air,ground,friend,vuln,invu,self,organic,nonancient,neutral | 1 | heal | Heal (Creep Normal) |
+| ~ | `AIrl` | `AIrg` | Healing Salve | other |  | I | air,ground,friend,self,organic,vuln,invu | 2 |  | Potion of Life Regen |
+| x | `ANhs` | `ANhs` | Healing Spray | creeps | H |  | friend,self,ground,air,organic,vuln,invu | 1 | healingspray | Alchemist - Healing Spray |
+| ~ | `AChw` | `Ahwd` | Healing Ward | creeps |  |  |  |  | healingward | Healing Ward (creep) |
+| x | `Ahwd` | `Ahwd` | Healing Ward | orc |  |  |  |  | healingward | Healing Ward |
+| ~ | `AIhw` | `Ahwd` | Healing Ward | other |  | I |  |  | healingward | Healing Ward |
+| x | `Aoar` | `Aoar` | Healing Ward Aura | orc |  |  | ground,air,organic,vuln,invu,friend,neutral |  |  | Aura - Regeneration (Ward) |
+| ~ | `AChv` | `AOhw` | Healing Wave | creeps |  |  | air,ground,friend,self,vuln,invu,organic |  |  | Healing Wave(Creep) |
+| ~ | `ANhw` | `AOhw` | Healing Wave | orc | H |  | air,ground,friend,self,vuln,invu,organic | 1 | healingwave | Rokhan - Healing Wave |
+| x | `AOhw` | `AOhw` | Healing Wave | orc | H |  | air,ground,friend,self,vuln,invu,organic | 1 | healingwave | Shadow Hunter - Healing Wave |
+| x | `AHer` | `AHer` | Hero | other |  |  |  | 1 |  | Hero |
+| ~ | `AChx` | `AOhx` | Hex | creeps |  |  | air,ground,enemy,organic,neutral | 1 | hex | Hex (Creep) |
+| ~ | `ANhx` | `AOhx` | Hex | orc | H |  | air,ground,enemy,organic,neutral | 1 | hex | Rokhan - Hex |
+| x | `AOhx` | `AOhx` | Hex | orc | H |  | air,ground,enemy,organic,neutral | 1 | hex | Shadow Hunter - Hex |
+| x | `AHhb` | `AHhb` | Holy Light | human | H |  | air,ground,organic,notself,invu,vuln,nonancient | 1 | holybolt | Paladin - Holy Light |
+| ~ | `AIhl` | `AHhb` | Holy Light | other |  | I | air,ground,organic,notself,invu,vuln,nonancient | 1 | holybolt | Holy Light (item) |
+| ~ | `Acht` | `ANht` | Howl of Terror | creeps |  |  | air,ground,enemy,neutral | 1 | howlofterror | Howl of Terror |
+| x | `ANht` | `ANht` | Howl of Terror | creeps | H |  | air,ground,enemy,neutral | 1 | howlofterror | Pit Lord - Howl of Terror |
+| x | `ACtb` | `ACtb` | Hurl Boulder | creeps |  |  | air,ground,organic,enemy,neutral | 1 | creepthunderbolt | Thunder Bolt (Creep) |
+| ~ | `ACim` | `AEim` | Immolation | creeps |  |  | ground,enemy,neutral,organic |  | immolation | Immolation (creep) |
+| x | `AEim` | `AEim` | Immolation | nightelf | H |  | ground,enemy,neutral,organic |  | immolation | Demon Hunter - Immolation |
+| ~ | `ACmp` | `AUim` | Impale | creeps |  |  | ground,enemy,neutral,organic | 1 | impale | Impale(Creep) |
+| x | `AUim` | `AUim` | Impale | undead | H |  | ground,enemy,neutral,organic | 1 | impale | Crypt Lord - Impale |
+| x | `ANia` | `ANia` | Incinerate | creeps | H |  | enemy,neutral,organic,nonancient | 1 | incineratearrow | Firelord - Incinerate |
+| x | `ANic` | `ANic` | Incinerate | creeps | H |  | enemy,neutral,organic,nonancient | 1 | incinerate | Firelord - Incinerate |
+| x | `ANin` | `ANin` | Inferno | creeps | H |  | ground,structure,debris,enemy,neutral | 1 | inferno | Inferno |
+| x | `AUin` | `AUin` | Inferno | undead | H |  | ground,structure,debris,enemy,neutral | 1 | inferno | Dreadlord - Inferno |
+| ~ | `SNin` | `AUin` | Inferno | creeps | H |  | ground,structure,debris,enemy,neutral | 1 | inferno | Tichondrius - Inferno |
+| ~ | `ACif` | `Ainf` | Inner Fire | creeps |  |  | air,ground,friend,neutral,self |  | innerfire | Inner Fire (Creep) |
+| x | `Ainf` | `Ainf` | Inner Fire | human |  |  | air,ground,friend,neutral,self |  | innerfire | Inner Fire |
+| x | `AInv` | `AInv` | Inventory | other |  |  |  |  |  | Inventory |
+| x | `Aivs` | `Aivs` | Invisibility | human |  |  | air,ground,organic,friend,nonsapper,neutral | 1 | invisibility | Invisibility |
+| x | `Avul` | `Avul` | Invulnerable | other |  |  |  |  |  | Invulnerable |
+| x | `AIam` | `AIam` | Item Agility Gain | other |  | I |  | 1 |  | AgilityMod           |
+| ~ | `AIgm` | `AIam` | Item Agility Gain | other |  | I |  | 1 |  | AgilityMod +2 |
+| x | `AIan` | `AIan` | Item Animate Dead | other |  | I | air,ground,dead | 1 | animatedead | Animate Dead |
+| ~ | `AIxs` | `Aami` | Item Anti-Magic Shell | other |  | I | air,ground |  | antimagicshell | Anti-magic Shield |
+| x | `AIta` | `AIta` | Item Area Detection | other |  | I |  | 1 |  | ItemDetectAoe        |
+| x | `AIra` | `AIra` | Item Area Heal/Mana Regain | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemRestoreAoe       |
+| x | `AIha` | `AIha` | Item Area Healing | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemHealAoe          |
+| ~ | `AIhb` | `AIha` | Item Area Healing | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemHealAoeGreater |
+| x | `AImr` | `AImr` | Item Area Mana Regain | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | ItemManaRestoreAoe   |
+| x | `AIdm` | `AIdm` | Item Area tree/wall damage | other |  | I |  |  |  | ItemDamageAoe        |
+| ~ | `AId0` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+10) |
+| ~ | `AId1` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+1) |
+| ~ | `AId2` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+2) |
+| ~ | `AId3` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+3) |
+| ~ | `AId4` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+4) |
+| ~ | `AId5` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+5) |
+| ~ | `AId7` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+7) |
+| ~ | `AId8` | `AIde` | Item Armor Bonus | other |  | I |  |  |  | DefenseBonus (+8) |
+| ~ | `AIdf` | `AIsb` | Item Attack Black Arrow Bonus | other |  | I | ground,air,ward | 2 |  | Orb of Darkness |
+| x | `AIcb` | `AIcb` | Item Attack Corruption Bonus | other |  | I | ground,air,ward | 3 |  | Orb of Corruption |
+| x | `AIfb` | `AIfb` | Item Attack Fire Bonus | other |  | I | ground,air,ward | 3 |  | Orb of Fire |
+| ~ | `AIgd` | `AIfb` | Item Attack Fire Bonus | other |  | I | ground,air,ward | 3 |  | Orb of Guldan |
+| x | `AIob` | `AIob` | Item Attack Frost Bonus | other |  | I | ground,air,ward | 3 |  | Orb of Frost |
+| x | `AIlb` | `AIlb` | Item Attack Lightning Bonus | other |  | I | ground,air,ward | 3 |  | Orb of Lightning(old) |
+| x | `AIpb` | `AIpb` | Item Attack Poison Bonus | other |  | I | ground,air,organic | 3 |  | Orb of Venom |
+| ~ | `AIs2` | `AIas` | Item Attack Speed Bonus | other |  | I |  |  |  | Attack Speed Increase(greater) |
+| ~ | `AIsx` | `AIas` | Item Attack Speed Bonus | other |  | I |  |  |  | Attack Speed Increase |
+| x | `AIfe` | `AIfe` | Item Capture The Flag | other |  | I |  | 1 |  | Flag (Undead) |
+| x | `AIfl` | `AIfl` | Item Capture The Flag | other |  | I |  | 1 |  | Flag                 |
+| x | `AIfm` | `AIfm` | Item Capture The Flag | other |  | I |  | 1 |  | Flag (Human) |
+| x | `AIfn` | `AIfn` | Item Capture The Flag | other |  | I |  | 1 |  | Flag (Night Elf) |
+| x | `AIfo` | `AIfo` | Item Capture The Flag | other |  | I |  | 1 |  | Flag (Orc) |
+| x | `AIdc` | `AIdc` | Item Chain Dispel | other |  | I | air,ground,friend,self,enemy,invu,vuln | 1 |  | ItemDispelChain |
+| x | `AIco` | `AIco` | Item Command | other |  | I | air,ground,nonhero,enemy,neutral | 1 |  | ItemCommand          |
+| x | `AIat` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus          |
+| ~ | `AIt6` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus          |
+| ~ | `AIt9` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus          |
+| ~ | `AItc` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus          |
+| ~ | `AItf` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus          |
+| ~ | `AItg` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +1 |
+| ~ | `AIth` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +2 |
+| ~ | `AIti` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +4 |
+| ~ | `AItj` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +5 |
+| ~ | `AItk` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +7 |
+| ~ | `AItl` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +8 |
+| ~ | `AItn` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +10 |
+| ~ | `AItx` | `AIat` | Item Damage Bonus | other |  | I |  |  |  | AttackBonus +20 |
+| x | `AIdi` | `AIdi` | Item Dispel | other |  | I | air,ground,ward,invu,vuln,tree | 2 |  | ItemDispelAoe        |
+| ~ | `AIds` | `AIdi` | Item Dispel | other |  | I | air,ground,ward,invu,vuln,tree | 2 |  | ItemDispelAoeWithCooldown |
+| ~ | `AIdv` | `AHds` | Item Divine Shield | other |  | I | vuln,invu |  | divineshield | Divine Shield (Item) |
+| ~ | `AIfu` | `AIfs` | Item Doom Guard Summon | other |  | I |  | 1 |  | FigurineDoomGuard    |
+| ~ | `AIe2` | `AIem` | Item Experience Gain | other |  | I |  | 1 |  | ExperienceMod greater |
+| x | `AIem` | `AIem` | Item Experience Gain | other |  | I |  | 1 |  | ExperienceMod        |
+| ~ | `AIfh` | `AIfs` | Item Felhound Summon | other |  | I |  | 1 |  | FigurineFelHound     |
+| x | `AIzb` | `AIzb` | Item Freeze Damage Bonus | other |  | I | ground,air,ward |  |  | Orb of Freezing |
+| ~ | `AIff` | `AIfs` | Item Furbolg Summon | other |  | I |  | 1 |  | FigurineFurbolg |
+| x | `AIre` | `AIre` | Item Heal/Mana Regain | other |  | I |  | 1 |  | ItemRestore          |
+| ~ | `AIh1` | `AIhe` | Item Healing | other |  | I |  | 1 |  | ItemHeal (Lesser) |
+| ~ | `AIh2` | `AIhe` | Item Healing | other |  | I |  | 1 |  | ItemHeal (Greater) |
+| ~ | `AIhx` | `AIhe` | Item Healing | other |  | I |  | 1 |  | ItemHeal (Leastest) |
+| ~ | `AIa1` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | AgilityBonus (+1) |
+| ~ | `AIa3` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | AgilityBonus (+3) |
+| ~ | `AIa4` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | AgilityBonus (+4)    |
+| ~ | `AIa6` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | AgilityBonus (+6) |
+| ~ | `AIaz` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | AgilityBonus (+10) |
+| ~ | `AIi1` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | IntelligenceBonus (+1) |
+| ~ | `AIi3` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | IntelligenceBonus (+3) |
+| ~ | `AIi4` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | IntelligenceBonus (+4) |
+| ~ | `AIi6` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | IntelligenceBonus (+6) |
+| ~ | `AIs1` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | StrengthBonus (+1) |
+| ~ | `AIs3` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | StrengthBonus (+3) |
+| ~ | `AIs4` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | StrengthBonus (+4) |
+| ~ | `AIs6` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | StrengthBonus (+6) |
+| ~ | `AIx1` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | (All + 1) |
+| ~ | `AIx2` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | (All + 2) |
+| ~ | `AIx5` | `AIab` | Item Hero Stat Bonus | other |  | I |  |  |  | Crown of Kings (All + 5) |
+| ~ | `AIir` | `AIfs` | Item Ice Revenant Summon | other |  | I |  | 1 |  | FigurineIceRevenant |
+| x | `AIil` | `AIil` | Item Illusions | other |  | I | ground,air,friend,self | 1 |  | ItemIllusion         |
+| x | `AIcf` | `AIcf` | Item Immolation | other |  | I | ground,enemy,neutral |  |  | ItemCloakOfFlames |
+| x | `AIxm` | `AIxm` | Item Int/Agi/Str gain | other |  | I |  | 1 |  | Permanent All + 1 |
+| x | `AIim` | `AIim` | Item Intelligence Gain | other |  | I |  | 1 |  | IntelligenceMod      |
+| ~ | `AItm` | `AIim` | Item Intelligence Gain | other |  | I |  | 1 |  | IntelligenceMod +2 |
+| x | `AIlm` | `AIlm` | Item Level Gain | other |  | I |  | 1 |  | LevelMod        |
+| ~ | `AIl1` | `AIml` | Item Life Bonus | other |  | I |  |  |  | MaxLifeBonus (Lesser) |
+| ~ | `AIl2` | `AIml` | Item Life Bonus | other |  | I |  |  |  | MaxLifeBonus (Greater) |
+| ~ | `AIlf` | `AIml` | Item Life Bonus | other |  | I |  |  |  | MaxLifeBonus (Least) |
+| ~ | `AIlz` | `AIml` | Item Life Bonus | other |  | I |  |  |  | MaxLifeBonus (Leastest) |
+| x | `Arel` | `Arel` | Item Life Regeneration | other |  | I |  |  |  | Regen Life |
+| ~ | `Arll` | `Arel` | Item Life Regeneration | other |  | I |  |  |  | Regen Life |
+| x | `AIva` | `AIva` | Item Life Steal | other |  | I | air,ground,enemy | 2 |  | Vampiric attack |
+| ~ | `AIbm` | `AImm` | Item Mana Bonus | other |  | I |  |  |  | MaxManaBonus (Most) |
+| ~ | `AImb` | `AImm` | Item Mana Bonus | other |  | I |  |  |  | MaxManaBonus (Least) |
+| ~ | `AImz` | `AImm` | Item Mana Bonus (100) | other |  | I |  |  |  | MaxManaBonus (Leastest) |
+| ~ | `AI2m` | `AImm` | Item Mana Bonus (200) | other |  | I |  |  |  | 200 mana bonus |
+| ~ | `AImv` | `AImm` | Item Mana Bonus (75) | other |  | I |  |  |  | MaxManaBonus (Leastest, Really) |
+| ~ | `AIm1` | `AIma` | Item Mana Regain | other |  | I |  | 1 |  | ItemManaRestore (Lesser) |
+| ~ | `AIm2` | `AIma` | Item Mana Regain | other |  | I |  | 1 |  | ItemManaRestore (Greater) |
+| x | `AIrm` | `AIrm` | Item Mana Regeneration | other |  | I |  |  |  | ItemRegenMana        |
+| x | `AIms` | `AIms` | Item Move Speed Bonus | other |  | I |  |  |  | MoveSpeedBonus       |
+| ~ | `AIfx` | `AIfl` | Item Orcish Battle Standard | other |  | I |  | 1 |  | Flag (Orc Battle Standard) |
+| x | `AIaa` | `AIaa` | Item Permanent Damage Gain, Item Attack Damage Gain | other |  | I |  | 1 |  | AttackMod |
+| ~ | `AImh` | `AImi` | Item Permanent Life Gain | other |  | I |  | 1 |  | Permanent Hit point Bonus |
+| ~ | `AIpx` | `AImi` | Item Permanent Life Gain | other |  | I |  | 1 |  | Permanent Hit point Bonus (small) |
+| x | `AIpm` | `AIpm` | Item Place Goblin Land Mine | other |  | I |  |  |  | ItemPlaceMine        |
+| x | `AIlp` | `AIlp` | Item Purge | other |  | I | ground,air,ward |  |  | LightningPurge |
+| ~ | `AIpg` | `Aprg` | Item Purge | other |  | I | air,ground,ward |  | purge | Purge(orb) |
+| ~ | `AIps` | `Aprg` | Item Purge | other |  | I | air,ground,ward | 1 | purge | Purge(Totem, SP) |
+| x | `AIrt` | `AIrt` | Item Recall | other |  | I | ground,air,player,vuln,invu,nonancient | 3 |  | ItemRecall |
+| ~ | `AIfd` | `AIfs` | Item Red Drake Summon | other |  | I |  | 1 |  | FigurineRedDrake     |
+| x | `AIrc` | `AIrc` | Item Reincarnation | other |  | I |  | 1 |  | ItemReincarnation    |
+| x | `AIrs` | `AIrs` | Item Resurrection | other |  | I | air,ground,dead,friend | 2 | resurrection | Resurrection |
+| ~ | `AIrx` | `AHre` | Item Resurrection | other |  | I | air,ground,dead,friend | 2 | resurrection | Resurrection - Item |
+| x | `AIrv` | `AIrv` | Item Reveal Entire Map | other |  | I |  | 1 |  | ItemRevealMap |
+| ~ | `AIfr` | `AIfs` | Item Rock Golem Summon | other |  | I |  | 1 |  | FigurineRockGolem    |
+| x | `AIsi` | `AIsi` | Item Sight Range Bonus | other |  | I |  |  |  | SightBonus           |
+| ~ | `AIse` | `ANsi` | Item Silence | other |  | I | air,ground,enemy,organic,neutral |  | silence | Silence(Item) |
+| x | `AIfs` | `AIfs` | Item Skeleton Summon | other |  | I |  | 1 |  | FigurineSkeleton     |
+| x | `Asou` | `Asou` | Item Soul Possession | other |  | I |  |  |  | SoulPossession |
+| x | `AIso` | `AIso` | Item Soul Theft | other |  | I | enemy,hero | 1 |  | SoulTrap             |
+| ~ | `AInm` | `AIsm` | Item Strength Gain | other |  | I |  | 1 |  | StrengthMod +2 |
+| x | `AIsm` | `AIsm` | Item Strength Gain | other |  | I |  | 1 |  | StrengthMod          |
+| x | `AIda` | `AIda` | Item Temporary Area Armor Bonus | other |  | I | ground,air,friend,self,invu,vuln | 1 |  | ItemDefenseAoe       |
+| ~ | `AIdb` | `AIda` | Item Temporary Area Armor Bonus | other |  | I | ground,air,friend,self,invu,vuln | 2 |  | ItemDefenseAoe (+ Healing) |
+| ~ | `AIv1` | `AIvi` | Item Temporary Invisibility | other |  | I |  | 1 |  | ItemInvis (Lesser) |
+| ~ | `AIv2` | `AIvi` | Item Temporary Invisibility | other |  | I |  | 1 |  | ItemInvis (Greater) |
+| ~ | `AIvl` | `AIvu` | Item Temporary Invulnerability | other |  | I | vuln,invu |  |  | ItemInvul            |
+| x | `AIvu` | `AIvu` | Item Temporary Invulnerability | other |  | I | vuln,invu |  |  | ItemInvul            |
+| x | `AIsp` | `AIsp` | Item Temporary Speed Bonus | other |  | I |  |  |  | ItemSpeed |
+| x | `AItp` | `AItp` | Item Town Portal | other |  | I | structure,vuln,invu | 4 |  | ItemTownPortal       |
+| ~ | `AIuw` | `AIfs` | Item Ursa Warrior Summon | other |  | I |  | 1 |  | FigurineUrsaWarrior |
+| x | `AIwb` | `AIwb` | Item Web | other |  | I | air,enemy,neutral | 1 |  | ItemWeb |
+| ~ | `Asd2` | `Asds` | Kaboom! | creeps |  |  | ground,structure,debris,enemy,neutral |  | selfdestruct | Self Destruct 2 (Clockwerk Goblins) |
+| ~ | `Asd3` | `Asds` | Kaboom! | creeps |  |  | ground,structure,debris,enemy,neutral |  | selfdestruct | Self Destruct 3 (Clockwerk Goblins) |
+| ~ | `Asdg` | `Asds` | Kaboom! | creeps |  |  | ground,structure,debris,enemy,neutral |  | selfdestruct | Self Destruct (Clockwerk Goblins) |
+| x | `Asds` | `Asds` | Kaboom! | creeps |  |  | ground,structure,debris,tree,ward |  | selfdestruct | Self Destruct |
+| ~ | `AIh3` | `AIhe` | Least Healing | other |  | I |  | 1 |  | ItemHeal (Least) |
+| ~ | `AIpl` | `AIrg` | Lesser Clarity Potion | other |  | I |  | 1 |  | Potion of Mana Regen(lesser) |
+| ~ | `APrl` | `AHre` | Lesser Rune Resurrection | other |  | I | air,ground,dead,friend | 2 | resurrection | Rune of Lesser Resurrection |
+| ~ | `ACdr` | `AHdr` | Life Drain | creeps |  |  | air,ground,organic |  |  | Drain Life(Creep) |
+| ~ | `ANdr` | `AHdr` | Life Drain | creeps | H |  | air,ground,organic |  |  | Dark Ranger - Drain |
+| ~ | `ACnr` | `Aoar` | Life Regeneration Aura | creeps |  |  | ground,air,organic,vuln,invu |  |  | Neutral Regen (health only) |
+| ~ | `SCva` | `AIva` | Life Steal | creeps |  |  | air,ground,enemy | 2 |  | Vampiric attack |
+| x | `Alit` | `Alit` | Lightning Attack | nightelf |  |  | air,ground,structure,ward,item,debris | 2 |  | Lightning Attack |
+| ~ | `ACls` | `Alsh` | Lightning Shield | creeps |  |  | ground,friend,enemy,neutral |  | lightningshield | Lightning Shield (creep) |
+| ~ | `AIls` | `Alsh` | Lightning Shield | other |  | I | ground,friend,enemy,neutral |  | lightningshield | Lightning Shield (item) |
+| x | `Alsh` | `Alsh` | Lightning Shield | orc |  |  | ground,friend,enemy,neutral |  | lightningshield | Lightning Shield |
+| x | `Aliq` | `Aliq` | Liquid Fire | orc |  |  | structure,enemy,neutral |  |  | Liquid Fire |
+| x | `Aenc` | `Aenc` | Load | nightelf |  |  | ground,player,invu,vuln |  |  | Cargo Hold (Gold Mine) |
+| x | `Aloa` | `Aloa` | Load | other |  |  | ground,friend,invu,vuln |  | load | Load |
+| ~ | `Slo3` | `Aloa` | Load | other |  |  | ground,friend,invu,vuln |  | load | Load (Navies) |
+| ~ | `Sloa` | `Aloa` | Load | orc |  |  | ground,friend,invu,vuln |  | load | Load (Burrow) |
+| x | `Atlp` | `Atlp` | Load Pilot | human |  |  | ground,player,invu,vuln |  |  | Load Pilot |
+| ~ | `Slo2` | `Aloa` | Load Wisp | nightelf |  |  | ground,friend,invu,vuln |  | load | Load (Entangled Gold Mine) |
+| x | `Aloc` | `Aloc` | Locust | undead |  |  |  |  |  | Locust |
+| x | `AUls` | `AUls` | Locust Swarm | undead | H |  | air,ground,enemy |  | Locustswarm | Crypt Lord - Locust Swarm |
+| x | `Amdf` | `Amdf` | Magic Defense | human |  |  |  | 1 | magicdefense | Magic Defense |
+| x | `Adts` | `Adts` | Magic Sentry | human |  |  | vuln,invu | 1 |  | Detect (Magic Sentinel) |
+| x | `AEmb` | `AEmb` | Mana Burn | nightelf | H |  | air,ground,enemy,neutral | 1 | manaburn | Demon Hunter - Mana Burn |
+| ~ | `Ambb` | `AEmb` | Mana Burn | creeps |  |  | air,ground,enemy,neutral | 1 | manaburn | Mana Burn (Hotkey B) |
+| ~ | `Ambd` | `AEmb` | Mana Burn | creeps |  |  | air,ground,enemy,neutral | 1 | manaburn | Mana Burn (demon) |
+| ~ | `Amnb` | `AEmb` | Mana Burn | creeps |  |  | air,ground,enemy,neutral | 1 | manaburn | Mana Burn (demon) |
+| x | `Amfl` | `Amfl` | Mana Flare | nightelf |  |  | air,ground,enemy |  | manaflareon | Mana Flare |
+| ~ | `ANre` | `Aarm` | Mana Regeneration, Life Regeneration Aura | creeps |  |  | ground,air,organic,vuln,invu |  |  | Neutral Regen (mana only) |
+| ~ | `ACmf` | `ANms` | Mana Shield | creeps |  |  | ground,friend,vuln,invu |  | manashield | Mana Shield(Creep) |
+| x | `ANms` | `ANms` | Mana Shield | creeps | H |  | self |  | manashieldon | Sea Witch - Mana Shield |
+| x | `AHmt` | `AHmt` | Mass Teleport | human | H |  | ground,structure,vuln,invu,player,neutral,ally | 3 | massteleport | Arch Mage - Mass Teleport |
+| ~ | `ANb2` | `AHbh` | Maul | creeps |  |  | ground |  | bash | Bash (maul , SP Bear, level 3) |
+| x | `Amec` | `Amec` | Mechanical Critter | other |  | I |  | 1 |  | MechanicalCritter |
+| ~ | `AIft` | `AIob` | Melee Cold Damage Bonus | other |  | I | ground,ward | 3 |  | Frostguard - frost melee |
+| ~ | `AIfw` | `AIfb` | Melee Fire Damage Bonus | other |  | I | ground,ward | 3 |  | Searing Blade - fire melee |
+| ~ | `AIlx` | `AIsb` | Melee Lightning Damage Bonus | other |  | I | ground,ward | 3 |  | Shaman Claws - lightning melee |
+| x | `AEIl` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Illidan - Metamorphosis |
+| x | `AEme` | `AEme` | Metamorphosis | nightelf | H |  |  |  | metamorphosis | Demon Hunter - Metamorphosis |
+| ~ | `AEvi` | `AEme` | Metamorphosis | creeps | H |  |  |  | metamorphosis | Evil Illidan - Metamorphosis |
+| x | `ANmr` | `ANmr` | Mind Rot | creeps |  |  |  |  | mindrot | Mind Rot |
+| x | `Amin` | `Amin` | Mine - exploding | other |  |  |  |  |  | Mine |
+| x | `AOmi` | `AOmi` | Mirror Image | orc | H |  |  | 3 | mirrorimage | Blade Master - Mirror Image |
+| ~ | `ACmo` | `ANmo` | Monsoon | creeps |  |  | air,ground,structure,enemy,neutral |  | monsoon | Monsoon(creep) |
+| x | `ANmo` | `ANmo` | Monsoon | creeps | H |  | air,ground,structure,enemy,neutral |  | monsoon | Monsoon |
+| x | `AImo` | `AImo` | Monster Lure | other |  | I |  |  |  | ItemMonsterLure |
+| x | `Amgl` | `Amgl` | Moon Glaive | nightelf |  |  |  |  |  | Moon Glaive |
+| ~ | `Amgr` | `Amgl` | Moon Glaive | nightelf |  |  |  |  |  | Moon Glaive (No research) |
+| ~ | `Aco2` | `Acoi` | Mount Hippogryph | nightelf |  |  | vuln,invu |  |  | Couple Instant (Archer) |
+| x | `Acoa` | `Acoa` | Mount Hippogryph | nightelf |  |  |  |  |  | Couple (Archer) |
+| x | `Amov` | `Amov` | Move | other |  |  |  | 1 |  | Move |
+| x | `Afir` | `Afir` | On Fire | other |  |  |  |  |  | On Fire |
+| x | `Afih` | `Afih` | On Fire (Human) | human |  |  |  |  |  | On Fire (Human) |
+| x | `Afin` | `Afin` | On Fire (Night Elf) | nightelf |  |  |  |  |  | On Fire (Night Elf) |
+| x | `Afio` | `Afio` | On Fire (Orc) | orc |  |  |  |  |  | On Fire (Orc) |
+| x | `Afiu` | `Afiu` | On Fire (Undead) | undead |  |  |  |  |  | On Fire (Undead) |
+| x | `Afak` | `Afak` | Orb of Annihilation | undead |  |  | air,ground,structure,enemy,neutral | 1 |  | Orb of Annihilation |
+| x | `ANbs` | `ANbs` | Orb of Darkness | other |  | I | air,ground,enemy,organic,neutral | 1 | blackarrow | Orb of Darkness (Black Arrow) |
+| ~ | `AIll` | `AIsb` | Orb of Lightning (new) | other |  | I | ground,air,ward | 3 |  | Orb of Lightning |
+| x | `AIsb` | `AIsb` | Orb of Slow | other |  | I | ground,air,ward | 2 |  | Orb of Spells |
+| ~ | `Apak` | `AInv` | Pack Mule | orc |  |  |  |  |  | Inventory (Pack Mule) |
+| ~ | `ACpa` | `ANpa` | Parasite | creeps |  |  | air,ground,enemy,organic,neutral,nonhero | 1 | parasite | Parasite(eredar) |
+| x | `ANpa` | `ANpa` | Parasite | naga |  |  | air,ground,enemy,organic,neutral,nonhero | 1 | parasite | Parasite |
+| ~ | `AIpz` | `AIha` | Penguin Squeek | other |  | I |  |  |  | Penguin Squeek |
+| x | `ANpi` | `ANpi` | Permanent Immolation | other |  |  | ground,enemy,neutral,organic |  |  | Permanent Immolation |
+| x | `Apig` | `Apig` | Permanent Immolation | other |  |  | ground,enemy,neutral,organic |  |  | Permanent Immolation (graphic) |
+| x | `Apiv` | `Apiv` | Permanent Invisibility | other |  |  |  |  |  | Permanent Invisibility |
+| x | `Apsh` | `Apsh` | Phase Shift | nightelf |  |  |  | 1 | phaseshift | Phase Shift |
+| x | `AHpx` | `AHpx` | Phoenix | human | H |  |  | 1 | summonphoenix | Blood Mage - Phoenix |
+| ~ | `Apmf` | `ANpi` | Phoenix Fire | other |  |  | air,enemy,neutral,organic |  |  | Permanent Immolation (flying) |
+| x | `Apxf` | `Apxf` | Phoenix Fire | human |  |  | ground,air,enemy | 1 |  | PhoenixFire |
+| x | `Aphx` | `Aphx` | Phoenix Morphing (Egg Related) | human |  |  |  |  |  | Phoenix |
+| ~ | `Aco3` | `Acoi` | Pick up Archer | nightelf |  |  | vuln,invu |  |  | Couple Instant (Hippogryph) |
+| x | `Acoh` | `Acoh` | Pick up Archer | nightelf |  |  |  |  |  | Couple (Hippogryph) |
+| x | `Asal` | `Asal` | Pillage | orc |  |  | structure,enemy,neutral |  |  | Pillage |
+| ~ | `ANs1` | `ANsy` | Pocket Factory | creeps | H |  |  | 1 | summonfactory | Tinkerer - Summon Factory (Level 1) |
+| ~ | `ANs2` | `ANsy` | Pocket Factory | creeps | H |  |  | 1 | summonfactory | Tinkerer - Summon Factory (Level 2) |
+| ~ | `ANs3` | `ANsy` | Pocket Factory | creeps | H |  |  | 1 | summonfactory | Tinkerer - Summon Factory (Level 3) |
+| x | `ANsy` | `ANsy` | Pocket Factory | creeps | H |  |  | 1 | summonfactory | Tinkerer - Summon Factory (Level 0) |
+| x | `AEpa` | `AEpa` | Poison Arrows | creeps | H |  | air,ground,organic | 1 | poisonarrowstarg | Poison Arrows |
+| x | `Apo2` | `Apo2` | Poison Sting | other |  | I | ground,air,organic | 1 |  | Orb of Venom (Poison Attack) |
+| x | `Apoi` | `Apoi` | Poison Sting | other |  |  | air,ground,organic | 1 |  | Poison Attack |
+| ~ | `ACpy` | `Aply` | Polymorph | creeps |  |  | air,ground,nonhero,enemy,organic,neutral | 2 | polymorph | Polymorph (creep) |
+| x | `Aply` | `Aply` | Polymorph | human |  |  | air,ground,nonhero,enemy,organic,neutral | 2 | polymorph | Polymorph |
+| ~ | `ACps` | `Apos` | Possession | creeps |  |  | ground,nonhero,enemy,organic,neutral | 1 | possession | Possession (creep) |
+| x | `Apos` | `Apos` | Possession | undead |  |  | ground,nonhero,enemy,organic,neutral | 1 | possession | Possession |
+| x | `Aps2` | `Aps2` | Possession | undead |  |  | ground,nonhero,enemy,organic,neutral | 1 | possession | Possession (Channeling) |
+| ~ | `APh2` | `AIha` | Powerup Area Healing | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | PowerupHealAoe |
+| ~ | `APh3` | `AIha` | Powerup Area Healing Greater | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | PowerupHealAoeGreater |
+| ~ | `APh1` | `AIha` | Powerup Area Healing Lesser | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | PowerupHealAoeLesser |
+| ~ | `APdi` | `AIdi` | Powerup Dispel | other |  | I | air,ground,ward,invu,vuln,tree | 2 |  | PowerupDispelAoe        |
+| ~ | `ACpv` | `Awar` | Pulverize | creeps |  |  | ground,enemy,neutral |  |  | Pulverize (Sea Giant) |
+| x | `Awar` | `Awar` | Pulverize,Pulverize | orc |  |  | ground,enemy,neutral |  |  | Pulverize |
+| ~ | `ACpu` | `Aprg` | Purge | creeps |  |  | air,ground,ward,vuln,invu,tree | 1 | purge | Purge (Creep) |
+| ~ | `Apg2` | `Aprg` | Purge | orc |  |  | air,ground,ward,vuln,invu,tree | 1 | purge | Purge |
+| x | `Aprg` | `Aprg` | Purge | orc |  |  | air,ground,ward,vuln,invu,tree | 1 | purge | Purge |
+| ~ | `ANak` | `Afak` | Quill Spray | creeps |  |  | air,ground,structure,enemy,neutral | 1 |  | Orb of Annihilation (Quill Spray) |
+| ~ | `ANr3` | `ANrc` | Rain of Chaos | creeps | H |  |  |  |  | Rain of Chaos(Button 0,2) |
+| x | `ANrc` | `ANrc` | Rain of Chaos | creeps | H |  |  |  |  | Rain of Chaos |
+| ~ | `ACrf` | `ANrf` | Rain of Fire | creeps |  |  |  |  | rainoffire | Rain of Fire (creep) |
+| ~ | `ACrg` | `ANrf` | Rain of Fire | creeps |  |  |  |  | rainoffire | Rain of Fire (creep,greater) |
+| x | `ANrf` | `ANrf` | Rain of Fire | creeps | H |  |  |  | rainoffire | Pit Lord - Rain of Fire |
+| ~ | `ACrd` | `Arai` | Raise Dead | creeps |  |  | dead | 1 | raisedead | Raise Dead (Creep) |
+| x | `Arai` | `Arai` | Raise Dead | undead |  |  | dead | 1 | raisedead | Raise Dead |
+| x | `AIrd` | `AIrd` | Raise Dead (Item) | other |  | I | dead |  |  | Raise Dead (Item) |
+| x | `ARal` | `ARal` | Rally | other |  |  |  |  |  | Rally |
+| x | `AIri` | `AIri` | Random Item | other |  | I | item |  |  | ItemRandomItem |
+| ~ | `Ache` | `AIdc` | Ray of Disruption | creeps |  |  | air,ground,friend,self,enemy,invu,vuln | 1 |  | Chain Dispel |
+| ~ | `AInd` | `ACad` | Reanimation | other |  | I | air,ground,dead | 1 | animatedead | Animate Dead (item, special) |
+| x | `AIrb` | `AIrb` | Rebirth | other |  | I |  |  |  | Rune of Rebirth |
+| ~ | `AIgx` | `Aoar` | Regeneration Aura | other |  | I | ground,air,organic,vuln,invu,friend,neutral,self |  |  | Aura - Regeneration (item) |
+| x | `ACrn` | `ACrn` | Reincarnation | creeps |  |  |  | 1 |  | Reincarnation (creep) |
+| ~ | `ANr2` | `AOre` | Reincarnation | creeps | H |  |  | 1 |  | Reincarnation (generic) |
+| ~ | `ANrn` | `AOre` | Reincarnation | creeps | H |  |  | 1 |  | Mannoroth - Reincarnation |
+| ~ | `AOr3` | `AOre` | Reincarnation | orc | H |  |  | 1 |  | Cairne - Reincarnation |
+| x | `AOre` | `AOre` | Reincarnation | orc | H |  |  | 1 |  | Chieftain - Reincarnation |
+| x | `Arbr` | `Arbr` | Reinforced Burrows Upgrade | orc |  |  |  | 1 |  | Reinforced Burrows |
+| ~ | `ACr2` | `Arej` | Rejuvenation | creeps |  |  | air,ground,friend,vuln,invu,self,organic,neutral |  | rejuvination | Rejuvination (Furbolg) |
+| ~ | `ACrj` | `Arej` | Rejuvenation | creeps |  |  | air,ground,friend,vuln,invu,self,organic,neutral |  | rejuvination | Rejuvination (creep) |
+| x | `Arej` | `Arej` | Rejuvenation | nightelf |  |  | air,ground,friend,vuln,invu,self,organic,neutral |  | rejuvination | Rejuvination |
+| x | `Aren` | `Aren` | Renew | nightelf |  |  | friend,ground,air,structure,bridge,alive,dead,invu,vuln |  | renew | Renew |
+| ~ | `Ahrp` | `Arep` | Repair | human |  |  | mechanical,friend,nonancient,ground,air,structure,bridge,alive,dead,invu,vuln |  | repair | Repair (Human) |
+| x | `Arep` | `Arep` | Repair | orc |  |  | mechanical,friend,nonancient,ground,air,structure,bridge,alive,dead,invu,vuln |  | repair | Repair (Orc) |
+| x | `Arpb` | `Arpb` | Replenish | undead |  |  | ground,air,friend,self,organic,vuln,invu | 3 | replenish | Replenish (Life & Mana) |
+| ~ | `Amb2` | `Ambt` | Replenish Mana | undead |  |  | air,ground,invu,vuln,friend | 2 | recharge | Mana Battery (Obsidian Statue) |
+| x | `Ambt` | `Ambt` | Replenish Mana and Life | nightelf |  |  | air,ground,invu,vuln,friend,organic | 3 | recharge | Mana Battery |
+| ~ | `ACrk` | `Arsk` | Resistant Skin | creeps |  |  |  |  |  | Resistant Skin (creep) |
+| ~ | `ACsk` | `Arsk` | Resistant Skin | creeps |  |  |  |  |  | Resistant Skin(3,1 pos, creep) |
+| x | `Arsk` | `Arsk` | Resistant Skin | nightelf |  |  |  |  |  | Resistant Skin |
+| x | `Arst` | `Arst` | Restore | undead |  |  | mechanical,friend,nonancient,ground,air,structure,bridge,alive,dead,invu,vuln |  | restoration | Restoration |
+| x | `AHre` | `AHre` | Resurrection | human | H |  | air,ground,dead,friend | 2 | resurrection | Paladin - Resurrection |
+| ~ | `Argd` | `Artn` | Return Gold | other |  |  |  |  |  | Return (Gold) |
+| ~ | `Argl` | `Artn` | Return Gold and Lumber | other |  |  |  |  |  | Return (Gold & Lumber) |
+| ~ | `Arlm` | `Artn` | Return Lumber | other |  |  |  |  |  | Return (Lumber) |
+| ~ | `AHta` | `AIta` | Reveal | human |  |  |  | 1 |  | Reveal(Arcane Tower) |
+| x | `Andt` | `Andt` | Reveal | creeps |  |  |  |  |  | Neutral Detection (Reveal ability) |
+| x | `Arng` | `Arng` | Revenge | other |  |  |  | 3 |  | Revenge |
+| x | `Arev` | `Arev` | Revive Hero | other |  |  |  | 1 | revive | Revive |
+| x | `Aawa` | `Aawa` | Revive Hero Instantly | other |  |  |  | 1 | awaken | Awaken |
+| ~ | `ACr1` | `Aroa` | Roar | creeps |  |  | air,ground,friend,self | 1 | roar | Roar (creep) -- Skeletal Orc |
+| ~ | `ACro` | `Aroa` | Roar | creeps |  |  | air,ground,friend,self | 1 | roar | Roar (creep) |
+| ~ | `AIrr` | `Aroa` | Roar | other |  | I | air,ground,friend,self | 1 | roar | Roar |
+| ~ | `Ara2` | `Aroa` | Roar | nightelf |  |  | air,ground,friend,self | 1 | roar | Roar |
+| x | `Aroa` | `Aroa` | Roar | nightelf |  |  | air,ground,friend,self | 1 | roar | Roar |
+| ~ | `ANg1` | `ANrg` | Robo-Goblin | creeps | H |  |  |  | robogoblin | Tinkerer - Robo-Goblin (Level 1) |
+| ~ | `ANg2` | `ANrg` | Robo-Goblin | creeps | H |  |  |  | robogoblin | Tinkerer - Robo-Goblin (Level 2) |
+| ~ | `ANg3` | `ANrg` | Robo-Goblin | creeps | H |  |  |  | robogoblin | Tinkerer - Robo-Goblin (Level 3) |
+| x | `ANrg` | `ANrg` | Robo-Goblin | creeps | H |  |  |  | robogoblin | Tinkerer - Robo-Goblin (Level 0) |
+| ~ | `Aro1` | `Aroo` | Root | nightelf |  |  |  |  | root | Root (Ancients) |
+| ~ | `Aro2` | `Aroo` | Root | nightelf |  |  |  |  | root | Root (Ancient Protector) |
+| ~ | `APra` | `AIra` | Rune Area Heal/Mana Regain | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | RuneRestoreAoe |
+| ~ | `APmr` | `AImr` | Rune Area Mana Regain | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | RuneManaRestoreAoe |
+| ~ | `APmg` | `AImr` | Rune Area Mana Regain Greater | other |  | I | ground,air,friend,self,organic,vuln,invu | 1 |  | RuneManaRestoreGreaterAoe |
+| ~ | `APsa` | `AIsa` | Rune of Speed | other |  | I | air,ground,friend,self,vuln,invu |  |  | RuneSpeedAoe |
+| ~ | `APwt` | `Aeye` | Rune of the Watcher | other |  | I |  |  | evileye | Rune of the Watcher |
+| x | `Alam` | `Alam` | Sacrifice | undead |  |  | structure,player |  | sacrifice | Sacrifice (Acolyte) |
+| x | `Asac` | `Asac` | Sacrifice | undead |  |  | ground,player,organic,nonhero |  | sacrifice | Sacrifice (Sacrificial Pit) |
+| ~ | `Sca1` | `Acha` |  | orc |  |  |  |  |  | Chaos (Grunt) |
+| ~ | `Sca2` | `Acha` |  | orc |  |  |  |  |  | Chaos (Raider) |
+| ~ | `Sca3` | `Acha` |  | orc |  |  |  |  |  | Chaos (Shaman) |
+| ~ | `Sca4` | `Acha` |  | orc |  |  |  |  |  | Chaos (Kodo) |
+| ~ | `Sca5` | `Acha` |  | orc |  |  |  |  |  | Chaos (Peon) |
+| ~ | `Sca6` | `Acha` |  | orc |  |  |  |  |  | Chaos (Grom) |
+| x | `AEst` | `AEst` | Scout | nightelf | H |  |  | 1 | scout | Priestess - Scout |
+| x | `AIsa` | `AIsa` | Scroll of Haste | other |  | I | air,ground,friend,self,vuln,invu,nonsapper |  |  | ItemSpeedAoe |
+| ~ | `AIsl` | `AIrg` | Scroll of Regeneration | other |  | I | air,ground,friend,self,organic,vuln,invu | 1 |  | Scroll of Life Regen |
+| ~ | `ACsa` | `AHfa` | Searing Arrows | creeps |  |  | air,ground,structure,enemy,neutral | 1 | flamingarrows | Searing Arrows (creep) |
+| x | `AHfa` | `AHfa` | Searing Arrows | nightelf | H |  | air,ground,structure,enemy,neutral | 1 | flamingarrows | Priestess - Searing Arrows |
+| x | `Aneu` | `Aneu` | Select Hero | other |  |  |  | 2 |  | Neutral Building |
+| ~ | `Ane2` | `Aneu` | Select Unit | other |  |  |  | 2 |  | Neutral Building (any unit) |
+| x | `Asid` | `Asid` | Sell Items | other |  |  |  |  |  | Sell Item |
+| x | `Asud` | `Asud` | Sell Units | other |  |  |  |  |  | Sell Unit |
+| x | `Aesn` | `Aesn` | Sentinel | nightelf |  |  | tree,vuln,invu | 1 | sentinel | Sentinel |
+| ~ | `Aesr` | `Aesn` | Sentinel | nightelf |  |  | tree,vuln,invu | 1 | sentinel | Sentinel (no research) |
+| x | `Aeye` | `Aeye` | Sentry Ward | orc |  |  |  |  | evileye | Sentry Ward |
+| ~ | `AIsw` | `Aeye` | Sentry Ward | other |  | I |  |  | evileye | Sentry Ward |
+| ~ | `AOsw` | `AOwd` | Serpent Ward | orc | H |  |  |  | ward | Shadow Hunter - Serpent Ward |
+| ~ | `Arsw` | `AOwd` | Serpent Ward | orc | H |  |  |  | Serpentward | Rokhan - Serpent Ward |
+| ~ | `Ahid` | `Ahid` | Shadow Meld | creeps |  |  |  |  | ambush | Shadow Meld (Akama) |
+| x | `Ashm` | `Ashm` | Shadow Meld | nightelf |  |  |  |  | ambush | Shadow Meld |
+| ~ | `Sshm` | `Ashm` | Shadow Meld | nightelf |  |  |  |  | ambush | Shadow Meld (Instant) |
+| ~ | `AIdn` | `AIfb` | Shadow Orb Ability | other |  | I | ground,air,ward | 2 |  | Shadow Orb Ability |
+| x | `AEsh` | `AEsh` | Shadow Strike | nightelf | H |  | ground,air,enemy,neutral,organic | 1 | shadowstrike | Warden - Shadow Strike |
+| ~ | `ACsh` | `AOsh` | Shockwave | creeps |  |  | ground,structure,enemy | 1 | shockwave | Shockwave (Creep) |
+| ~ | `ACst` | `AOsh` | Shockwave | creeps |  |  | ground,structure | 1 | shockwave | Shockwave (Trap) |
+| ~ | `ANsh` | `AOsh` | Shockwave | other | H |  | ground,structure | 1 | shockwave | Garithos - Shock Wave |
+| ~ | `AOs2` | `AOsh` | Shockwave | orc | H |  | ground,structure | 1 | shockwave | Cairne - Shock Wave |
+| x | `AOsh` | `AOsh` | Shockwave | orc | H |  | ground,structure | 1 | shockwave | Chieftain - Shock Wave |
+| x | `Apit` | `Apit` | Shop Purchase Item | other |  |  |  |  |  | Purchase Item |
+| x | `Aall` | `Aall` | Shop Sharing, Allied Bldg. | other |  |  |  | 2 |  | Allied Building |
+| ~ | `ACsi` | `ANsi` | Silence | creeps |  |  | air,ground,enemy,organic,neutral | 1 | silence | Silence(Creep) |
+| x | `ANsi` | `ANsi` | Silence | creeps | H |  | air,ground,enemy,organic,neutral | 1 | silence | Dark Ranger - Silence |
+| ~ | `ACsm` | `AHdr` | Siphon Mana | creeps |  |  | air,ground,organic |  |  | Siphon Mana (Creep) |
+| x | `AHdr` | `AHdr` | Siphon Mana | human | H |  | air,ground,organic,notself |  |  | Blood Mage - Siphon Mana |
+| ~ | `ACt2` | `ACtc` | Slam | creeps |  |  | ground,neutral | 1 | creepthunderclap | Thunder Clap (Thunder Lizard) |
+| x | `ACtc` | `ACtc` | Slam | creeps |  |  | ground,neutral | 1 | creepthunderclap | Thunder Clap (Creep) |
+| ~ | `ACsl` | `AUsl` | Sleep | creeps |  |  | air,ground,enemy,organic,neutral |  | sleep | Sleep (creep) |
+| x | `ACsp` | `ACsp` | Sleep | creeps |  |  |  | 1 | creepsleep | Creep Sleep |
+| x | `AUsl` | `AUsl` | Sleep | undead | H |  | air,ground,enemy,organic,neutral |  | sleep | Dreadlord - Sleep |
+| x | `Asla` | `Asla` | Sleep Always | creeps |  |  |  | 1 |  | Sleep Always |
+| ~ | `ACsw` | `Aslo` | Slow | creeps |  |  | air,ground,enemy | 1 | slow | Slow (Creep) |
+| ~ | `AIos` | `Aslo` | Slow | other |  | I | ground,air,ward | 1 | slow | Slow |
+| x | `Aslo` | `Aslo` | Slow | human |  |  | air,ground,enemy | 1 | slow | Slow |
+| x | `Aasl` | `Aasl` | Slow Aura | naga |  |  | air,ground,enemy,vuln,invu |  |  | Aura - Slow |
+| ~ | `AIsz` | `Aspo` | Slow Poison | other |  | I | air,ground,organic |  |  | Slow Poison (item) |
+| x | `Aspo` | `Aspo` | Slow Poison | nightelf |  |  | air,ground,organic |  |  | Slow Poison |
+| x | `ANso` | `ANso` | Soul Burn | creeps | H |  | air,ground,enemy,neutral,organic |  | soulburn | Firelord - Soul Burn |
+| x | `ANsl` | `ANsl` | Soul Preservation | creeps | H |  | air,ground,organic,nonhero |  | soulpreservation | Malganis - Soul Preservation |
+| ~ | `Aspy` | `Aspd` | Spawn Hydra | creeps |  |  |  |  |  | Spawn Hydra |
+| ~ | `Aspt` | `Aspd` | Spawn Hydra Hatchling | creeps |  |  |  |  |  | Spawn Hydra Hatchling |
+| x | `Asod` | `Asod` | Spawn Skeleton | creeps |  |  |  |  |  | Spawn Skeleton |
+| x | `Assp` | `Assp` | Spawn Spiderlings | creeps |  |  |  |  |  | Spawn Spiderling |
+| x | `Aspd` | `Aspd` | Spawn Spiders | creeps |  |  |  |  |  | Spawn Spider |
+| ~ | `ACtn` | `AOwd` | Spawn Tentacle | creeps |  |  |  |  | Serpentward | Serpent Ward (tentacle, Forgotten one) |
+| x | `Aspb` | `Aspb` | Spell Book | other |  | I |  |  |  | Spell Book |
+| x | `AIsr` | `AIsr` | Spell Damage Reduction | other |  | I |  |  |  | Runed Bracers |
+| ~ | `ACmi` | `Amim` | Spell Immunity | creeps |  |  |  |  |  | Magic Immunity (Creep) |
+| ~ | `AImx` | `Amim` | Spell Immunity | other |  | I |  |  |  | Magic Immunity |
+| x | `Amim` | `Amim` | Spell Immunity | nightelf |  |  |  |  |  | Magic Immunity |
+| ~ | `ACm2` | `Amim` | Spell Immunity, Spell Immunity | creeps |  |  |  |  |  | Magic Immunity (Archimonde) |
+| ~ | `ACm3` | `Amim` | Spell Immunity, Spell Immunity | creeps |  |  |  |  |  | Magic Immunity (Dragons) |
+| x | `ANse` | `ANse` | Spell Shield | other |  | I | air,ground,friend,invu,vuln,self |  |  | Spell Shield AOE |
+| x | `ANss` | `ANss` | Spell Shield | other |  | I |  | 1 |  | Spell Shield |
+| x | `Asps` | `Asps` | Spell Steal | human |  |  | air,ground,friend,enemy,neutral,self,vuln,invu | 2 | spellsteal | Spell Steal |
+| ~ | `Asp1` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 1) |
+| ~ | `Asp2` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 2) |
+| ~ | `Asp3` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 3) |
+| ~ | `Asp4` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 4) |
+| ~ | `Asp5` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 5) |
+| ~ | `Asp6` | `Asph` | Sphere | nightelf |  |  |  | 2 |  | Sphere (SoV Level 6) |
+| x | `Asph` | `Asph` | Sphere | human |  |  |  | 2 |  | Sphere |
+| x | `Aspa` | `Aspa` | Spider Attack | undead |  |  | ground,ward,item,structure,debris,enemy |  |  | Spider Attack |
+| x | `Aspi` | `Aspi` | Spiked Barricades | orc |  |  | enemy | 1 |  | Spiked Barricades |
+| x | `AUts` | `AUts` | Spiked Carapace | undead | H |  |  |  |  | Crypt Lord - Spiked Carapace |
+| ~ | `ANt2` | `AUts` | Spiked Shell | creeps |  |  |  |  | Thornyshield | Thorny Shield (Dragon Turtle) |
+| ~ | `ANth` | `AUts` | Spiked Shell | creeps |  |  |  |  | Thornyshield | Thorny Shield (Creep) |
+| ~ | `ACs8` | `AOsf` | Spirit Beast | creeps | H |  |  | 1 | spiritwolf | Feral Spirit (Spirit Beast) |
+| x | `Aspl` | `Aspl` | Spirit Link | orc |  |  | air,ground,friend,self,organic | 2 | spiritlink | Spirit Link |
+| ~ | `Aspp` | `Aspl` | Spirit Link | other |  | I | air,ground,friend,self,organic |  | spiritlinkaoe | Rune of Spirit Link |
+| x | `Avng` | `Avng` | Spirit of Vengeance | nightelf |  |  | air,ground,dead | 1 | Vengeance | Vengeance |
+| x | `Arpm` | `Arpm` | Spirit Touch | undead |  |  | ground,air,friend,self,organic,vuln,invu | 3 | replenishmana | Replenish (Mana) |
+| ~ | `Srtt` | `Acha` |  | human |  |  |  |  |  | Tank Upgrade |
+| x | `ANpr` | `ANpr` | Staff of Preservation | other |  | I | ground,air,vuln,invu,player,neutral | 3 |  | Preservation |
+| x | `ANsa` | `ANsa` | Staff of Sanctuary | other |  | I | ground,air,vuln,invu,player,neutral | 3 |  | Sanctuary |
+| ~ | `AImt` | `AHmt` | Staff of Teleportation | other |  | I | ground,structure,vuln,invu,player,neutral,ally | 3 |  | Staff o' Teleportation |
+| x | `ANst` | `ANst` | Stampede | creeps | H |  | ground,structure,debris,enemy,neutral | 2 | stampede | Beast Master - Stampede |
+| ~ | `Arsp` | `ANst` | Stampede | creeps | H |  | ground,structure,enemy,neutral | 2 | stampede | Rexxar - Stampede |
+| x | `Astd` | `Astd` | Stand Down | orc |  |  |  |  | standdown | Stand Down |
+| ~ | `AEsb` | `AEsf` | Starfall | creeps | H |  | air,ground,structure,enemy,neutral |  | starfall | Cenarius - Beefy Starfall |
+| x | `AEsf` | `AEsf` | Starfall | nightelf | H |  | air,ground,structure,enemy,neutral |  | starfall | Priestess - Starfall |
+| x | `Asta` | `Asta` | Stasis Trap | orc |  |  | ground,neutral,enemy |  | stasistrap | Stasis Trap |
+| x | `Aste` | `Aste` | Steal | other |  | I | notself | 2 |  | ManaSteal |
+| x | `Astn` | `Astn` | Stone Form | undead |  |  |  |  | stoneform | Stone Form |
+| x | `AHtb` | `AHtb` | Storm Bolt | human | H |  | air,ground,debris,enemy,neutral,organic | 1 | thunderbolt | Mountain King - Thunder Bolt |
+| ~ | `ANsb` | `AHtb` | Storm Bolt | creeps | H |  | air,ground,debris,enemy,neutral,organic | 1 | thunderbolt | Rexxar - Storm Bolt |
+| x | `Arav` | `Arav` | Storm Crow Form | nightelf |  |  |  |  | ravenform | Raven Form (Druid) |
+| x | `Asth` | `Asth` | Storm Hammers | human |  |  |  |  |  | Storm Hammers |
+| ~ | `Acef` | `ANef` | Storm, Earth, And Fire | creeps | H |  |  | 2 | elementalfury | Chen - Storm, Earth and Fire |
+| x | `ANef` | `ANef` | Storm, Earth, And Fire | creeps | H |  |  | 2 | elementalfury | Brewmaster - Storm, Earth and Fire |
+| ~ | `Asb1` | `ANsu` | Submerge | creeps |  |  |  |  | submerge | Submerge (Myrmidon) |
+| ~ | `Asb2` | `ANsu` | Submerge | creeps |  |  |  |  | submerge | Submerge (Royal Guard) |
+| ~ | `Asb3` | `ANsu` | Submerge | creeps |  |  |  |  | submerge | Submerge (Snap Dragon) |
+| x | `ANsg` | `ANsg` | Summon Bear | creeps | H |  |  | 1 | summongrizzly | Beast Master - Summon Bear |
+| x | `ANsw` | `ANsw` | Summon Hawk | creeps | H |  |  | 1 | summonwareagle | Beast Master - Summon Hawk |
+| x | `AIsh` | `AIsh` | Summon Headhunter | other |  | I |  | 1 | spiritwolf | Summon Headhunter (item) |
+| x | `ANlm` | `ANlm` | Summon Lava Spawn | creeps | H |  | enemy,neutral,air,ground,ward |  | slimemonster | Firelord - Summon Lava Spawn |
+| ~ | `Arsg` | `AOsf` | Summon Misha | creeps | H |  |  | 1 | spiritwolf | Rexxar - Summon Bear |
+| ~ | `Aslp` | `ANwm` | Summon Prawns | creeps | H |  |  | 1 | wateryminion | Summon Lobstrok Prawns |
+| x | `ANsq` | `ANsq` | Summon Quilbeast | creeps | H |  |  | 1 | summonquillbeast | Beast Master - Summon Quilbeast |
+| ~ | `Arsq` | `ANsq` | Summon Quilbeast | creeps | H |  |  | 1 | summonquillbeast | Rexxar - Summon Quilbeast |
+| ~ | `ACwe` | `AHwe` | Summon Sea Elemental | creeps |  |  |  |  | waterelemental | Summon Sea Elemental |
+| x | `AHwe` | `AHwe` | Summon Water Elemental | human | H |  |  |  | waterelemental | Arch Mage - Water Elemental |
+| ~ | `Ahnl` | `Aroa` | Summoning Ritual | naga |  |  | notself | 1 | roar | null roar (summoner) |
+| ~ | `ANta` | `Atau` | Taunt | creeps |  |  | air,ground,enemy,vuln,invu | 1 | taunt | Taunt(Creep) |
+| x | `Atau` | `Atau` | Taunt | nightelf |  |  | air,ground,enemy,vuln,invu | 1 | taunt | Taunt |
+| ~ | `ACah` | `AEah` | Thorns Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Thorns Aura (creep) |
+| x | `AEah` | `AEah` | Thorns Aura | nightelf | H |  | air,ground,friend,self,vuln,invu | 1 |  | Keeper - Thorns Aura |
+| x | `AHtc` | `AHtc` | Thunder Clap | human | H |  | ground,neutral,organic | 1 | thunderclap | Mountain King - Thunder Clap |
+| x | `Aret` | `Aret` | Tome of Retraining | other |  | I |  | 1 |  | Retrain |
+| x | `ANto` | `ANto` | Tornado | creeps | H |  |  |  | tornado | Sea Witch - Tornado |
+| x | `Atsp` | `Atsp` | Tornado Spin | naga |  |  | ground,enemy |  |  | TornadoSpin |
+| - | `Atwa` | `Atwa` | Tornado Wander | naga |  |  |  |  |  | TornadoWander |
+| x | `AEtq` | `AEtq` | Tranquility | nightelf | H |  | air,ground,friend,self,vuln,invu,neutral |  | tranquility | Keeper - Tranquility |
+| x | `ANtm` | `ANtm` | Transmute | creeps | H |  | air,ground,enemy,neutral,nonhero | 1 | transmute | Alchemist - Transmute |
+| x | `Atol` | `Atol` | Tree of Life upgrade ability | nightelf |  |  |  | 1 |  | Tree of life (for attaching art) |
+| ~ | `Adtg` | `Atru` | True Sight | other |  |  | vuln,invu |  |  | Detect (general) |
+| x | `Agyv` | `Agyv` | True Sight | human |  |  | vuln,invu |  |  | Detect (Gyrocopter) |
+| ~ | `ANtr` | `Atru` | True Sight | other |  |  | vuln,invu |  |  | Detect(War Eagle) |
+| x | `Atru` | `Atru` | True Sight | undead |  |  | vuln,invu |  |  | Detect (Shade) |
+| ~ | `ACat` | `AEar` | Trueshot Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - Trueshot (Creep) |
+| x | `AEar` | `AEar` | Trueshot Aura | nightelf | H |  | air,ground,friend,self,vuln,invu | 1 |  | Priestess - Trueshot Aura |
+| x | `Attu` | `Attu` | Turret | human |  |  |  |  |  | Tank Turret |
+| ~ | `AIuv` | `Ault` | Ultravision | other |  | I |  |  |  | ItemUltravision |
+| x | `Ault` | `Ault` | Ultravision | nightelf |  |  |  |  |  | Ultravision |
+| ~ | `ACua` | `AUau` | Unholy Aura | creeps |  |  | air,ground,friend,self,vuln,invu | 1 |  | Unholy Aura (creep) |
+| x | `AUau` | `AUau` | Unholy Aura | undead | H |  | air,ground,friend,self,vuln,invu | 1 |  | Death Knight - Unholy Aura |
+| ~ | `ACuf` | `Auhf` | Unholy Frenzy | creeps |  |  | air,ground,organic |  | unholyfrenzy | Unholy Frenzy (creep) |
+| ~ | `AIuf` | `Auhf` | Unholy Frenzy | other |  | I | air,ground,organic |  | unholyfrenzy | Unholy Frenzy (item) |
+| x | `Auhf` | `Auhf` | Unholy Frenzy | undead |  |  | air,ground,organic |  | unholyfrenzy | Unholy Frenzy |
+| ~ | `Suhf` | `Auhf` | Unholy Frenzy | creeps |  |  | air,ground,organic |  | unholyfrenzy | Unholy Frenzy (Warlock) |
+| ~ | `Aien` | `AInv` | Unit Inventory | other |  |  |  |  |  | Inventory(2 slot unit) Night Elf |
+| ~ | `Aihn` | `AInv` | Unit Inventory | other |  |  |  |  |  | Inventory(2 slot unit) Human |
+| ~ | `Aion` | `AInv` | Unit Inventory | other |  |  |  |  |  | Inventory(2 slot unit) Orc |
+| ~ | `Aiun` | `AInv` | Unit Inventory | other |  |  |  |  |  | Inventory(2 slot unit) Undead |
+| x | `Adro` | `Adro` | Unload | other |  |  |  |  | unload | Drop |
+| ~ | `Sdro` | `Adro` | Unload | other |  |  |  |  | unload | Drop |
+| x | `Adri` | `Adri` | Unload Instant | other |  |  |  |  | unload | Drop Instant |
+| x | `Auco` | `Auco` | Unstable Concoction | orc |  |  | air,neutral,enemy |  | unstableconcoction | Unstable Concoction |
+| x | `Auns` | `Auns` | Unsummon Building | undead |  |  | structure,player |  | unsummon | Unsummon |
+| ~ | `ACvp` | `AUav` | Vampiric Aura | creeps |  |  | air,ground,friend,self,vuln,invu,organic | 1 |  | Vampiric Aura (creep) |
+| x | `AUav` | `AUav` | Vampiric Aura | undead | H |  | air,ground,friend,self,vuln,invu,organic | 1 |  | Dreadlord - Vampiric Aura |
+| x | `AIpv` | `AIpv` | Vampiric Potion | other |  | I | air,ground,enemy,organic | 1 |  | ItemPotionVampirism |
+| x | `AEsv` | `AEsv` | Vengeance | nightelf | H |  |  | 2 | spiritofvengeance | Warden - Spirit of Vengeance |
+| x | `ANvc` | `ANvc` | Volcano | creeps | H |  | ground,structure,notself,tree,debris |  | volcano | Firelord - Volcano |
+| ~ | `AOls` | `AUls` | Voodoo Spirits | orc | H |  | air,ground,structure,neutral,enemy |  | Locustswarm | Rokhan - Voodoo Spirits |
+| x | `Ashs` | `Ashs` | Wand of Shadowsight | other |  | I | air,ground,enemy,neutral |  |  | ShadowSight |
+| x | `Awan` | `Awan` | Wander | other |  |  |  |  |  | Wander |
+| x | `Agra` | `Agra` | War Club | nightelf |  |  | tree |  | grabtree | Grab Tree |
+| x | `Aakb` | `Aakb` | War Drums | orc |  |  | air,ground,friend,self,vuln,invu | 1 |  | Aura - War Drums |
+| ~ | `AOw2` | `AOws` | War Stomp | orc | H |  | ground,organic | 1 | stomp | Cairne- War Stomp |
+| x | `AOws` | `AOws` | War Stomp | orc | H |  | ground,organic | 1 | stomp | Chieftain - War Stomp |
+| ~ | `Awrg` | `AOws` | War Stomp | creeps |  |  | ground | 1 | stomp | War Stomp (sea giant) |
+| ~ | `Awrh` | `AOws` | War Stomp | creeps |  |  | ground | 1 | stomp | War Stomp (hydra) |
+| ~ | `Awrs` | `AOws` | War Stomp | creeps |  |  | ground | 1 | stomp | War Stomp (creep) |
+| ~ | `AIwm` | `ANwm` | Watery Minion | other |  | I |  | 1 | wateryminion | Watery Minion (item) |
+| x | `ANwm` | `ANwm` | Watery Minion | creeps | H |  |  | 1 | wateryminion | Watery Minion |
+| x | `Awrp` | `Awrp` | Waygate ability | other |  |  |  |  |  | Warp |
+| ~ | `ACwb` | `Aweb` | Web | creeps |  |  | air,enemy,neutral | 1 | web | Web (creep) |
+| x | `Aweb` | `Aweb` | Web | undead |  |  | air,enemy,neutral | 1 | web | Web |
+| ~ | `ANwk` | `AOwk` | Wind Walk | creeps | H |  |  |  | windwalk | Wind Walk |
+| x | `AOwk` | `AOwk` | Wind Walk | orc | H |  | air,ground,enemy,neutral |  | windwalk | Blade Master - Wind Walk |
