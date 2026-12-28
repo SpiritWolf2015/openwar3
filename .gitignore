@@ -58,3 +58,9 @@ CLAUDE.md
 .items-lab/
 .abilities-lab/
 .creep-level-lab/
+
+### IntelliJ IDEA ###
+.idea/*
+*.iws
+*.iml
+*.ipr
