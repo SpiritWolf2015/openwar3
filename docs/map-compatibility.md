@@ -396,6 +396,18 @@ interpreter, and the host adds no clock, no locale and no iteration over a JS `M
 could differ. The one thing to keep an eye on is a map that iterates `pairs(_G)` and ACTS on the
 order; the host itself does that once, at load, and sorts the names before using them.
 
+**Bounds the wrong way round are a roll too**, for `GetRandomInt`, `GetRandomReal` and
+`math.random` alike: the engine adds up to the DISTANCE between them to the first, so
+`GetRandomInt(5, 1)` rolls 5 to 9 (measured on the real client, lep's jassdoc on `GetRandomReal`
+and its issue 151). Stock Lua raises "interval is empty" there, and so did we: Kobold Kingdom
+places the hall of a Gold Rush dig at `math.random(0-360)`, a slip for `(0, 360)`, so its hall,
+mine, towers and miners never appeared and the counter stood at 0/200.
+
+**A native may be called with too few arguments.** JASS cannot, Lua can, and what is left out is
+nil. The bridge fills the call up to what common.j declares (`Runtime.nativeArity`), so the native
+reads 0, false or null; short, it met `undefined` and did nothing. Kobold Kingdom v2.0 calls
+`SetHeroLevel(unit, lvl)` without its third argument, and its level-45 hero stayed at level 1.
+
 **No NaN or infinity reaches the engine.** Reforged's Lua makes none — `0/0` is 1.0, `1/0` is
 2^127, `100/0` is 0, `math.sqrt(-1)` is 0 (fact 4) — while fengari divides the JavaScript way.
 So the division is patched in fengari's VM (`luai_numdiv`, patches/fengari@0.1.5.patch: a zero
@@ -1010,6 +1022,12 @@ over the install.
   316034), whose screenshot shows the box alone. Only 2.0's console art survives the call.
   `ORIGIN_FRAME_WORLD_FRAME` is the whole screen, not the 4:3 box: a frame anchored to it is
   anchored to the window's edges (Kobold Kingdom's title picture and party panel).
+  `BlzFrameIsVisible` answers for the SCREEN and not for the frame's own flag: a frame inside a
+  hidden one is not visible (hiveworkshop 320238, "The concept of Parent-Frames"). Kobold Kingdom's
+  shops ask it of a pane inside the hidden panel to choose between opening and closing, so with the
+  flag for an answer the Shinykeeper's button closed a shop that was never open.
+  And a hidden frame still has a PLACE: what is pinned to it stands there (`placeOfHidden`,
+  ui/scriptFrameTree.ts). That map's lit "craft" button is laid over the greyed one, which hides.
   A frame that goes from under the mouse is LEFT (`FRAMEEVENT_MOUSE_LEAVE`), though a browser says
   nothing about it: that map hides its tooltips on the event alone (`ScriptFrames.leaveGone`).
   The hover is the FRAME's, not the DOM element's: the elements are rebuilt whenever a frame
@@ -1114,7 +1132,7 @@ from the hero:
 | `Aspb` | Spellbook | a button that opens a page of `spb1`'s abilities, which the unit owns while it has the book (`syncBookAbilities`, `SimAbility.book`, card page `book:<id>`) |
 | `Agho` / `Apiv` | Ghost / Permanent Invisibility | always invisible; an attack or a cast gives it away and it fades back after `Dur1` (`PERMANENT_INVIS`) |
 | `Apig` | Permanent Immolation (Graphic) | the Infernal's `ANpi` burn (`PERMANENT_IMMOLATION`) |
-| `Apsh` | Phase Shift | invulnerable and out of action for `Dur1`, wearing its `Specialart` |
+| `Apsh` | Phase Shift | an autocast a BLOW fires (`tickStruckShifts`), on from birth on the Faerie Dragon: invulnerable, undrawn and out of action for `Dur1`, its `Specialart` where she went and again where she comes back; barred while her Mana Flare burns |
 | `AI**` | item abilities on a unit's OWN list | passives apply as on a carrier (`AIdd` is Elune's Grace's `pierceTaken`/`magicTaken` — Spell Shield); an active item code cast off the list runs the item's effect (`AIct` = the Moonstone's night — Darkness) |
 | `AUfa` `ANbr` `ANpa` `AIha` `AIda` `AIde` `AIsb` `Amgl` `ANic` `ANde` `Aphx` | dummy bases | castable / passive as the stock row aims them; the map's triggers do the effect |
 
@@ -1149,7 +1167,7 @@ unspent and the comment says so.
 | `Apos` | Possession (RoC) | `Aps2` with no hold: the soul leaves at the cast, and the body changes hands where it lands |
 | `ANsu` | Submerge | the morph toggle (DataA ⇄ `UnitID1`) |
 | `Amfl` | Mana Flare | a CHANNEL (+DataE armour); one enemy cast inside `Area1` is answered by ONE dragon, who then waits `Cast1`: the caster and every mana user of his side within `Rng1` pay cost × DataA/DataB, capped DataC/DataD, the splash resisted with the CASTER's resistances, all before the spell goes off (`flareStrike`, `sim-mana-flare-test.cjs`) |
-| `Apxf` | Phoenix Fire | thrown at a nearby enemy every `Cool1`: DataA, then DataB a second for `Dur1`/`HeroDur1` |
+| `Apxf` | Phoenix Fire | thrown at a nearby enemy (never a magic-immune one) every `Cool1`: DataA, then DataB a second for `Dur1`/`HeroDur1` |
 | `Assp` / `Aspd` | Spawn Spiderlings / Spiders / Hydra | DataA of DataB where it died (`deathSpawns`) |
 | `Asac` | Sacrifice | the Acolyte walks INTO the pit (`TARGET_COMES_TO_CASTER`) and is gone; the pit then TRAINS the Shade on its queue for its `bldtm` (Cancel gives the Acolyte back) |
 | `Acoi` / `Adec` | Mount / Dismount | the flyer meets the walker and the pair is `UnitID1`; the rider splits back into DataA + DataB |
@@ -1324,6 +1342,16 @@ answer where the sim keeps a value (`src/compat/blzFields.ts` lists which);
 all: `RACE_PREF_FORSAKEN` (docs/patches.md) and `ITEM_TYPE_EQUIPMENT`, whose index is 1.30.4's
 own `ITEM_TYPE_UNKNOWN`.
 
+### A SIMPLESTATUSBAR's fill
+
+Every bar a map draws for itself (health, mana, Kobold Kingdom's candle wax, Risk Europe's "Fight
+Bonus") is a `SIMPLESTATUSBAR`: a `BarTexture` shown from the left as far as `BlzFrameSetValue`
+says, between 0 and 100 unless `BlzFrameSetMinMaxValue` names other ends, and swapped by
+`BlzFrameSetTexture` (hiveworkshop 316254). The picture is CUT at the value, not squeezed, over
+the file's BACKGROUND layer and under everything else (`fillBar`, `ui/scriptFrameTree.ts`). A
+value is patched in place like a text (`FrameModel.valueRevision`), never a rebuild: a map writes
+its bars several times a second. We used to draw the background alone.
+
 ### Gaias Retaliation — a HUD built out of the game's own console
 
 Gaias Retaliation ORPG (`GaiasORPG_v1_3A`) does not draw a HUD beside the console: it takes the
@@ -1340,6 +1368,11 @@ our console is made of, and `GameHud.applyStockLayout` places the widgets. The r
 - **Shown is read off outcomes.** A stock piece is on screen when every frame in its chain is
   visible AND, if `BlzHideOriginFrames` is in force, one of them was shown or re-parented
   AFTER it. That is what makes a map that only hides (Test of Balance) still lose everything.
+- **A piece hung on one of the MAP's frames goes and comes with it.** Kobold Kingdom hides the
+  console, finds the minimap by its name (`MiniMapFrame`, the same frame as
+  `ORIGIN_FRAME_MINIMAP`) and parents it to its own skill bar. It then pins two pictures and its
+  objective counter to it: a frame pinned to the minimap stands on ours, and one given a LEVEL
+  above 0 is drawn over it.
 - **Only what the script pinned is placed.** An absolute point pins edges; a piece with a
   corner and a scale is our own cell × that scale from the corner. The script's pitch for the
   command row, 0.0305, is our cell (0.0396) × 0.77 — which is the check that the sizes agree.

@@ -3,6 +3,8 @@ import { SKIN_FILES, backfillStrings, loadProfile } from "./reforgedProfiles";
 import { layCustomKeys } from "./customKeys";
 import type { DataSource } from "../vfs/types";
 import { gameNum } from "./gameplayConstants";
+import { rowInEdition } from "./edition";
+import { isHarvestCode } from "./races";
 import { decodeGameText } from "../vfs/gameText";
 
 // Ability data registry (plan §4, spells slice). Merges WC3's AbilityData.slk
@@ -226,11 +228,20 @@ export interface BuffDef {
    *  nearly all). Mana Flare's is the one that matters: `[Bmfl] LightningEffect = MFPB` is the
    *  bolt from the Faerie Dragon to the enemy whose cast it punishes. */
   lightning: string;
+  /** `Specialart` — a PROC of the buff's. Read for Mana Flare's: `[Bmfa] Specialart =
+   *  …\ManaFlare\ManaFlareBoltImpact.mdl`, the thunder where the flare's bolt lands. */
+  specialArt: string;
   /** `Missileart` / `Missilespeed` / `Missilearc` — what a buff THROWS: `[BNlm]`'s is a Lava
    *  Spawn's other half on its way out (SimWorld.tickSplit). "" / 0 for nearly all. */
   missileArt: string;
   missileSpeed: number;
   missileArc: number;
+}
+
+/** An `EfctID` cell as ONE effect object's code; the table's blanks are `-` and `_`. */
+export function effectIdOf(cell: string): string {
+  const id = cell.split(",")[0].trim();
+  return id.length === 4 ? id : "";
 }
 
 /** The two rows one buff is read from: its `[B….]` section in the AbilityFunc files (art,
@@ -255,6 +266,7 @@ export function buffDefOf(id: string, { f, s, bareTip }: BuffSource): BuffDef {
     loop: f ? str(f, "Effectsoundlooped") : "",
     suffix: s ? str(s, "EditorSuffix") : "",
     lightning: f ? str(f, "LightningEffect").split(",")[0].trim().toUpperCase() : "",
+    specialArt: f ? mdlPath(str(f, "Specialart").split(",")[0]) : "",
     missileArt: f ? mdlPath(str(f, "Missileart").split(",")[0]) : "",
     missileSpeed: f ? Number(str(f, "Missilespeed")) || 0 : 0,
     missileArc: f ? parseFloat(str(f, "Missilearc").split(",")[0]) || 0 : 0,
@@ -272,6 +284,21 @@ export function reReadAbilityBuffArt(def: AbilityDef, source: BuffSource): void 
   def.buffEffectArt = mdlPath(field("Effectart"));
   def.buffSpecialArt = mdlPath(field("Specialart"));
   def.buffSpecialAttach = field("Specialattach").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean);
+}
+
+/** The EFFECT OBJECT's fields of an ability (`AbilityDef.fxArt` … `fxSound`), re-read off
+ *  whatever rows the `[X….]` its `EfctID1` names now has — `reReadAbilityBuffArt`'s twin, for a
+ *  map that re-dressed an effect object in the same `war3map.w3h` its buffs are in. */
+export function reReadAbilityEffectArt(def: AbilityDef, source: BuffSource): void {
+  const field = (k: string): string => (source.f ? str(source.f, k) : "");
+  def.fxArt = mdlPath(field("Effectart"));
+  def.fxSpecialArt = mdlPath(field("Specialart"));
+  def.fxMissileArt = mdlPath(field("Missileart"));
+  def.fxMissileSpeed = Number(field("Missilespeed")) || 0;
+  def.fxMissileArc = Number(field("Missilearc")) || 0;
+  def.fxTargetArt = mdlPath(field("Targetart"));
+  def.fxLoopSound = field("Effectsoundlooped"); // a LABEL, not a path
+  def.fxSound = field("Effectsound");
 }
 
 /** Per-level numbers pulled from AbilityData's level-indexed columns. */
@@ -331,6 +358,10 @@ export interface AbilityDef {
    *  Fire 10, Slow 3, Faerie Fire 2, Curse 1, and 0 on every other row (spells.ts
    *  `spellStealPlan`). Absent on a hand-built row, which is 0. */
   stealPriority?: number;
+  /** `checkDep`, the World Editor's "Check Dependencies": whether this row's `Requires` is asked at
+   *  all. 0 on the creep copies that kept the racial research's name (`[ACen] Requires=Roen`), 1 on
+   *  the racial rows themselves (`[Aens]`). Absent on a hand-built row, which asks. */
+  checkDep?: boolean;
   target: TargetType; // how it's cast (from KNOWN_ABILITIES; "passive" if unknown)
   /** The button draws on no card although the ability is there and can be cast — Channel's
    *  "Visible" option cleared (`shapeChannel`). Distinct from a script's hide, which also stops
@@ -505,6 +536,7 @@ export interface AbilityDef {
    *    [XNhs]  Specialart = …\Human\Heal\HealTarget.mdl     (Healing Spray's per-target burst)
    *
    *  `fxLoopSound`/`fxSound` are AbilitySounds.slk LABELS, like `effectSound` — not paths. */
+  effectId: string; // the `EfctID1` code itself (`XEsn`), "" for none
   fxArt: string; // the effect object's Effectart — the field/area model
   fxSpecialArt: string; // its Specialart — the per-target burst (Healing Spray)
   fxMissileArt: string; // its Missileart (the rock a Volcano throws), with the two numbers it flies at
@@ -728,6 +760,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   Andt: { target: "point" }, // Reveal (Goblin Laboratory) — the same, bought by a patron
   Afla: { target: "point" }, // Flare (Mortar Team) — "Launches a Dwarven flare above a target point"
   AOsf: { target: "none" }, // Feral Spirit — summon wolves
+  ANwm: { target: "none" }, // Summon Prawns (the Lobstrok's `Aslp`), and the Scepter of the Sea's code
   AOcl: { target: "unit" }, // Chain Lightning — bouncing bolt
   AOeq: { target: "point" }, // Earthquake — point field: damage buildings + slow
   // -- Tauren Chieftain --
@@ -749,6 +782,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // Animate Dead is the same corpse-eating family (`targs1 = air,ground,dead`) and is cast
   // the same way: pressed, then it sweeps `Area1` = 900 around the Death Knight for bodies.
   AUan: { target: "none" }, // Animate Dead — temporarily raise nearby corpses
+  ACad: { target: "none" }, // Animate Dead (creep), and the Scroll of the Dead's
   // -- Lich --
   AUfn: { target: "unit" }, // Frost Nova — missile: AoE damage + slow on impact
   AUfu: { target: "unit", autocast: true }, // Frost Armor — +armour, slows attackers
@@ -858,7 +892,7 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   ANia: { target: "unit", autocast: true }, // Incinerate — bonus fire damage on attack
   ANso: { target: "unit" }, // Soul Burn — DoT + silence
   // Summon Lava Spawn — NO target, exactly like Summon Water Elemental: `[ANlm]` order
-  // `slimemonster` is an instant order and the Ubertip says only "Summons a Lava Spawn"; the
+  // `lavamonster` (the file says `slimemonster`) is an instant order and the Ubertip says only "Summons a Lava Spawn"; the
   // spawn appears beside the Firelord.
   ANlm: { target: "none" },
   ANvc: { target: "point" }, // Volcano — point field
@@ -973,7 +1007,10 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   ANbr: { target: "none" }, // Battle Roar
   ANpa: { target: "unit", autocast: true }, // Parasite (Orderon/Orderoff = autocast)
   Amls: { target: "unit" }, // Magic Leash / Aerial Shackles — a channelled hold (spells.ts)
-  Apsh: { target: "none" }, // Phase Shift — out of existence for Dur1 (spells.ts)
+  // Phase Shift — out of existence for Dur1 (spells.ts). An AUTOCAST (`Orderon=phaseshifton` /
+  // `Orderoff`, "Right-click to deactivate auto-casting."), on from birth because `[efdr] auto = Apsh`
+  // says so. What fires it is a blow, not an idle scan: SimWorld.tickStruckShifts.
+  Apsh: { target: "none", autocast: true },
   // Spellbook — a button that opens a page of the abilities it holds (`bookSpells`); not a cast.
   Aspb: { target: "none" },
   ACrn: { target: "passive" }, // Reincarnation (creep) — the Centaur Khan / Sasquatch / Wendigo row
@@ -1265,11 +1302,10 @@ export const KNOWN_ABILITIES: Record<string, { target: TargetType; autocast?: bo
   // the row says both halves — `Dur1` = 15 is the interval, `UnitID1 = ucry` the body. (It was
   // a Ghoul before 1.30.0 changed it; 1.30.4 data says Crypt Fiend.)
   Aexh: { target: "passive" },
-  // `Adet` "Detect (Sentry Ward)" (Rng1 1100) is in AbilityData.slk but NO unit lists it in
-  // the game's UnitAbilities.slk — it is a dead row. It stays out of this table (nothing would
-  // ever carry it) while the sim's detect derivation still honours the code, so a custom map
-  // that hands it out gets the radius the data promises. The Gem of True Seeing (`Adt1`) is
-  // what actually hands it out — an ITEM, which is why no unit does (see itemAbilityLevel).
+  // `Adet` "Detect (Sentry Ward)": the Sentry Ward's own True Sight (`[oeye] abilList` lists the
+  // alias `Adt1`, Rng1 1100) and the Gem of True Seeing's. Left out of this table for years as a
+  // row no unit lists, it left every Sentry Ward in the game blind to the invisible.
+  Adet: { target: "passive" },
   //
   // === The melee units' own buttons, and the campaign heroes' (docs/map-compatibility.md
   // "Stock abilities a map hands out") ===
@@ -1460,6 +1496,10 @@ export class AbilityRegistry {
     this.customBuffSources.set(k, source);
     this.customBuffs.set(k, buffDefOf(id, source));
   }
+  /** The order strings of the abilities this edition does not have (rowInEdition). They are still an
+   *  ability's orders, and no unit here has the ability: Reign of Chaos refuses "berserk", where a
+   *  string nobody knows is taken for a move or a follow (Authority.isForeignAbilityOrder). */
+  absentOrders: ReadonlySet<string> = new Set();
   /** `Units\AbilityMetaData.slk` — what each 4-char FIELD id ('Iatt', 'acdn', 'Rej1') is: which
    *  column, which Data slot. The routing a map's w3a edits go through (objectData.ts
    *  applyAbilityMods), kept for the run-time twin of those edits: a script writing ONE unit's
@@ -1560,6 +1600,40 @@ const FUNC_FILES = [
 const STRING_FILES = FUNC_FILES.map((f) => f.replace("Func", "Strings"));
 
 /**
+ * The rows whose Func file (or TriggerData) names an order the engine does NOT answer. Every
+ * castable ability was given every order id the engine has on the 1.30.4 client, and these took
+ * another (tools/abilities-lab, group L): a script that says `breathoffire` to a Frost Wyrm's
+ * breath is refused, and one that says `breathoffrost` was refused here. `instead` is the file's
+ * own word: a map that wrote an order of its own on the row keeps it.
+ */
+const ENGINE_ORDERS: Readonly<Record<string, { order: string; instead: readonly string[]; pair?: [string, string] }>> = {
+  AUin: { order: "dreadlordinferno", instead: ["inferno"] },
+  ANrc: { order: "rainofchaos", instead: ["rainoffire"] },
+  ANlm: { order: "lavamonster", instead: ["slimemonster"] },
+  ACbf: { order: "breathoffrost", instead: ["breathoffire"] },
+  ACad: { order: "creepanimatedead", instead: ["animatedead"] },
+  Anh1: { order: "creepheal", instead: ["heal"], pair: ["creephealon", "creephealoff"] },
+  Anh2: { order: "creepheal", instead: ["heal"], pair: ["creephealon", "creephealoff"] },
+  Arsw: { order: "ward", instead: ["serpentward"] },
+  ACtn: { order: "ward", instead: ["serpentward"] },
+  Adcn: { order: "dispel", instead: ["disenchant"] },
+};
+
+/** The second names of a cast: an ARROW ability aimed at one target by hand is `…targ` (the bare
+ *  word only arms it), and the corpse raisers answer an order that wants no target by a name of its
+ *  own, which is the one a script gives them (group L again). */
+export function castOrderAlias(def: Pick<AbilityDef, "code" | "order">, order: string): boolean {
+  switch (def.code) {
+    case "AHfa":
+    case "AHca": return order === `${def.order}targ`;
+    case "Arai": return order === "instant";
+    case "AUcb": return order === "carrionscarabsinstant";
+    case "Avng": return order === "vengeanceinstant";
+    default: return false;
+  }
+}
+
+/**
  * The order string of an ability whose AbilityFunc row names none.
  *
  * `Order=` is how a trigger casts an ability by name (`IssueTargetOrder(u, "holybolt", t)`), and
@@ -1589,6 +1663,11 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
     const order = /^UnitOrder(\w+)=\d+,unitorder\w+,`(\w+)`/.exec(line);
     if (order && !orderOf.has(order[1].toLowerCase())) orderOf.set(order[1].toLowerCase(), order[2].toLowerCase());
   }
+  // Fire Bolt has an order on file (`UnitOrderFirebolt`) and no `HeroSkill` line, being no hero's:
+  // the 1.30.4 client casts `ANfb` on it (tools/items-lab E).
+  skillCode.set("firebolt", "ANfb");
+  // …as it casts Devour Magic, whose row names no order either (tools/abilities-lab A 144).
+  skillCode.set("devourmagic", "Advm");
   const byCode = new Map<string, string>();
   for (const [name, code] of skillCode) {
     const order = orderOf.get(name);
@@ -1615,6 +1694,11 @@ function fillIntrinsicOrders(defs: Map<string, AbilityDef>, vfs: DataSource): st
   }
   for (const def of defs.values()) {
     if (!def.order) def.order = byCode.get(def.code) ?? "";
+    const engine = ENGINE_ORDERS[def.id] ?? ENGINE_ORDERS[def.code];
+    if (engine && (!def.order || engine.instead.includes(def.order))) {
+      def.order = engine.order;
+      if (engine.pair) [def.orderOn, def.orderOff] = engine.pair;
+    }
     const pair = def.autocast && !def.isItem && !def.unOrder && !def.orderOn && !def.orderOff ? autoPairs.get(def.order) : undefined;
     if (pair) [def.orderOn, def.orderOff] = pair;
   }
@@ -1685,9 +1769,15 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   // `Un*` family comes from too: `Unhotkey`, `Untip` and `Unbuttonpos` are three of the eleven.
   layCustomKeys(strs, func);
 
+  const absentOrders = new Set<string>();
   for (const id of Object.keys(data.map)) {
     const r = data.getRow(id) as Row | undefined;
     if (!r) continue;
+    if (!rowInEdition(num(r, "version", 0))) {
+      const o = func.getRow(id) as Row | undefined;
+      if (!isHarvestCode(str(r, "code"))) for (const k of ["Order", "Orderon", "Orderoff", "Unorder"]) absentOrders.add(o ? str(o, k).trim().toLowerCase() : "");
+      continue;
+    }
     const rawCode = str(r, "code") || id;
     const code = LATER_CODE_TWINS[rawCode] ?? rawCode;
     // Skip rows with no real code (SLK header/comment artefacts).
@@ -1736,6 +1826,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       reqLevel: num(r, "reqlevel", 0),
       levelSkip: num(r, "levelskip", 0),
       stealPriority: num(r, "priority", 0),
+      checkDep: num(r, "checkdep", 1) !== 0,
       target: known ? known.target : "passive",
       targetFlags: normalizeTargetFlags(str(r, "targs1") || ""),
       autocast: !!known?.autocast,
@@ -1794,6 +1885,7 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
       buffSpecialAttach: buffField(func, str(r, "buffid1"), "Specialattach").split(",").map((t) => t.trim().toLowerCase()).filter(Boolean),
       // …and the EFFECT OBJECT the `EfctID1` column names (see AbilityDef.fxArt) — read
       // from the same AbilityFunc file through the same helper the buff uses.
+      effectId: effectIdOf(str(r, "efctid1")),
       fxArt: mdlPath(buffField(func, str(r, "efctid1"), "Effectart")),
       fxSpecialArt: mdlPath(buffField(func, str(r, "efctid1"), "Specialart")),
       fxMissileArt: mdlPath(buffField(func, str(r, "efctid1"), "Missileart")),
@@ -1828,6 +1920,9 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   // AbilityRegistry.buff for the two rows whose case the data gets wrong.
   const referenced = new Set<string>();
   for (const def of defs.values()) for (const lvl of def.levelData) for (const b of lvl.buffs) referenced.add(b);
+  // …and every EFFECT OBJECT (`EfctID1`, the `X….` space), so a map's war3map.w3h edit of one has
+  // the install's row to lie over and its ability can be re-read (reReadAbilityEffectArt).
+  for (const def of defs.values()) if (def.effectId) referenced.add(def.effectId);
   const buffs = new Map<string, BuffDef>();
   const sources = new Map<string, BuffSource>();
   for (const id of new Set([...Object.keys(func.map), ...Object.keys(strs.map)])) {
@@ -1847,6 +1942,8 @@ export function loadAbilityRegistry(vfs: DataSource): AbilityRegistry {
   }
   const reg = new AbilityRegistry(defs, new Map(), buffs, sources);
   reg.triggerOrders = triggerOrders;
+  absentOrders.delete("");
+  reg.absentOrders = absentOrders;
   const metaBytes = vfs.rawBytes("Units\\AbilityMetaData.slk");
   if (metaBytes) reg.meta = new MappedData(decodeGameText(metaBytes));
   return reg;
@@ -1950,6 +2047,7 @@ function addUiButton(defs: Map<string, AbilityDef>, id: string, func: MappedData
     fxMissileArt: "",
     fxMissileSpeed: 0,
     fxMissileArc: 0,
+    effectId: "",
     fxTargetArt: "",
     fxLoopSound: "",
     fxSound: "",

@@ -999,8 +999,9 @@ export interface EngineHooks {
   /** UnitRemoveBuffs(Ex) / UnitCountBuffsEx (SimWorld.removeBuffs / countBuffs). */
   removeBuffs?(unitId: number, q: BuffFilter): void;
   countBuffs?(unitId: number, q: BuffFilter): number;
-  /** CreateCorpse — a body on the ground; false when the type leaves none. */
-  createCorpse?(typeId: string, x: number, y: number, owner: number, facingDeg: number): boolean;
+  /** CreateCorpse — a body on the ground, by the unit id a script knows it by; 0 when the type
+   *  leaves none. */
+  createCorpse?(typeId: string, x: number, y: number, owner: number, facingDeg: number): number;
   /** GetTerrainCliffLevel — the terrain's cliff layer at a point. */
   terrainCliffLevel?(x: number, y: number): number;
   /** PauseCompAI — stop (or restart) a computer player's AI. */
@@ -1151,7 +1152,7 @@ export interface EngineHooks {
   unitDropItemSlot?(unitId: number, itemId: number, slot: number): boolean;
   unitDropItemTarget?(unitId: number, itemId: number, targetId: number): boolean; // hand over
   /** UnitUseItem[Point|Target] — fire the item's active effect (potion/scroll/dagger). */
-  unitUseItem?(unitId: number, itemId: number, targetId: number, x: number, y: number): boolean;
+  unitUseItem?(unitId: number, itemId: number, targetId: number, x: number, y: number, aim?: "none" | "unit" | "point"): boolean;
   unitInventorySize?(unitId: number): number;
   unitItemInSlot?(unitId: number, slot: number): number; // → item id (0 = empty slot)
   /** EnumItemsInRect — every item lying on the ground (a carried one isn't enumerable). */
@@ -2013,6 +2014,9 @@ export class Runtime {
   /** A native's declared return type (from common.j) — so an unimplemented native
    *  can still return a correctly-typed default instead of undefined. */
   readonly nativeReturns = new Map<string, string>();
+  /** How many parameters a native declares. JASS always passes them all; a LUA script may leave
+   *  the last ones out, and the bridge fills them in from this (compat/lua/host.ts). */
+  readonly nativeArity = new Map<string, number>();
   private warned = new Set<string>();
 
   /** Event-response stack (thread-local in the real engine): each fired trigger
@@ -2489,6 +2493,11 @@ export class Runtime {
    *  important to [place the random shards] after we turn it off"). */
   private rng: Mulberry32;
   readonly random = (): number => this.rng.next();
+  /** `GetRandomInt`'s roll, and `math.random`'s: `lo` up to `hi`, or, with the bounds the wrong
+   *  way round, `lo` up to as far ABOVE it as `hi` is below (natives/index.ts has the source). */
+  randomInt(lo: number, hi: number): number {
+    return lo + Math.floor(this.random() * (Math.abs(hi - lo) + 1));
+  }
   /**
    * How many times `GetLocalPlayer` has been answered. Not a statistic — a PROBE. The
    * interpreter snapshots it around an `if`'s conditions and compares; a change means that

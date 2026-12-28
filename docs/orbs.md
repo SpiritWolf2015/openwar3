@@ -27,10 +27,12 @@ own order:
 4. All orbs have the same priority
 5. If multiple orbs are in one inventory, their **position** determines which is active
 
-Liquipedia does not say *which* position wins. The concrete answer is a player test in
-[r/warcraft3, "Do two orbs cancel each other's effect?"](https://old.reddit.com/r/warcraft3/comments/1ewa65h/do_two_orbs_cancel_each_others_effect/):
-two orbs in slots 1 and 2, and the **slot-2** orb is the one that fires; a second reply in the
-same thread puts it as *"6 having the highest orb priority"*. So **later slot wins**.
+Liquipedia does not say *which* position wins. The [Items Lab](../tools/items-lab/README.md) does, on
+the real 1.30.4 client: the orb in the **lowest slot** rides the blow, in every pair of the stock
+orbs. It is the slot and not the age: drop the first orb and take it back, so that it is the newer
+of the two, and it still wins from its old pocket. (A player's report in
+[r/warcraft3](https://old.reddit.com/r/warcraft3/comments/1ewa65h/do_two_orbs_cancel_each_others_effect/)
+says the opposite, slot 2 over slot 1, and we followed it until the lab.)
 
 Two consequences worth stating outright, because they are the ones players get wrong:
 
@@ -105,6 +107,10 @@ one and a brand-new custom unit are decided by the same line, and `ua1w` (weapTp
 | `AIpb` + `Apo2` | Orb of Venom | damage bonus + poison |
 | `AIsb` | Orb of Slow / of Lightning (TFT, `AIll`) / of Darkness (`AIdf`) | a **chance** to run an "Effect Ability" |
 
+A poison row names TWO buffs (`Bspo,Bssd`, `Bpoi,Bpsd`), "(Non-stacking)" and "(Stacking)", with one art
+between them: a missile lays the first, a melee blow the second, and Poison Arrows always the second
+(`applyPoison`; the 1.30.4 client, `tools/items-lab` E 534, H 740–847).
+
 Two shapes in that table are worth spelling out.
 
 **An item's orb can have two halves.** The Orb of Venom's `abilList` is `AIpb,Apo2` — the
@@ -128,7 +134,7 @@ Since `AIos` and `AIpg` carry real spell codes, they dispatch through the ordina
 ## Numbers that are NOT in the data
 
 * **The generic Slowed buff (`Bfro`)** — shared by Frost Nova, Frost Armor's chill, Frost
-  Attack, Frost Breath and the Orb of Frost. Not one of those rows carries the magnitude
+  Attack, Frost Breath (which chills everything its splash reaches, not only the unit aimed at) and the Orb of Frost. Not one of those rows carries the magnitude
   (`AIob`'s Data columns are damage and nothing else; `Afra`/`Afrb`'s are empty), so it is
   engine-internal: **50% movement, 25% attack speed**, from Liquipedia's
   `Template:Infobox_Buff/Slowed`. Durations *are* data (Orb of Frost 3s / 1s on heroes, Frost

@@ -49,6 +49,7 @@ export interface VisionWorld {
    *  so this is the sim's own answer rather than one re-derived here. That keeps what you
    *  can shoot and what you can see the same answer. */
   teamDetects(team: number, x: number, y: number, unit?: SimUnit): boolean;
+  playerDetects(owner: number, unit: SimUnit): boolean;
 }
 
 /** Fog rebuild cadence — 10 Hz, as it has always been. Cheap enough that N of them is a
@@ -691,11 +692,12 @@ export class VisionSet {
     return !this.unitVisibleTo(player, unitId);
   }
 
-  /** `IsUnitDetected` — the unit is invisible and these eyes see it anyway (True Sight). A unit
-   *  that is not invisible at all is not "detected". */
+  /** `IsUnitDetected` — the unit stands under these eyes' True Sight. Invisible or not: on the
+   *  1.30.4 client a plain enemy hero inside a Gem's circle answers true (tools/items-lab F). */
   unitDetectedTo(player: number, unitId: number): boolean {
     const u = this.world.units.get(unitId);
-    return !!u?.invisible && !this.viewpointFor(player).invisHides(u);
+    if (!u) return false;
+    return !this.viewpointFor(player).seesFor(u.owner) && this.world.playerDetects(player, u);
   }
 
   /** `IsLocationVisibleToPlayer` and its fogged/masked twins — the same three states asked of

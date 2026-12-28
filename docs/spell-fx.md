@@ -137,6 +137,15 @@ holder's body to stream in, and goes on waiting if there is none to come. A map'
 often such a unit (`umdl` = `none.mdl`). Art used to be stood on the ground after five seconds,
 and an ally's Unholy Frenzy on the dummy behind Test of Balance's Smoke Bomb burned over bare snow.
 
+### An EFFECT object is a buff row too, and a map may redraw it
+
+`EfctID1` names an `[X….]` row (Sentinel's owl is `[XEsn]`), and a map's `war3map.w3h` edits those
+beside the buffs. `AbilityDef.effectId` keeps the row an ability names, and `rebuffAbilities` reads the
+art again once the map's edits are in. Founders of the North makes a woodcutter's axe out of
+Sentinel, redraws the owl as a log (`Substitute.mdx`), and takes the log away with a dummy's Devour
+Magic whose `targs1` names `tree`: an area dispel that lists trees takes an owl off its perch
+(`SimWorld.dispelTrees`), sight and picture both.
+
 ### Carriers — the buff model the holder RIDES
 
 Four buff rows turn the usual relationship round: the model stands on the ground at the
@@ -204,8 +213,10 @@ one-shots). The model is ONE Birth clip [2233, 3600]: `dummy move` throws `Sprit
 392.7 at 2700 and 439.6 at 2900, tumbling, and has it back on the ground at **3367**. So:
 
 - The flight is its own short stun, group `impaleAir`, lasting `[AUim] DataD` "Air Time" (1 s),
-  and it wears the carrier; the ordinary stun beside it (Dur1 2 s, HeroDur1 1 s) wears the row's
-  Targetart (the Storm Bolt stars) and holds the unit on the ground for the rest.
+  and it wears the carrier; the ordinary stun beside it wears the row's Targetart (the Storm Bolt
+  stars) and runs its Dur1 2 s (HeroDur1 1 s) from the LANDING, which is also when the damage comes.
+  In the air the unit cannot be touched, and a magic-immune one is never lifted
+  (`tools/abilities-lab` A 55, 56).
 - Nothing is pre-rolled — the throw is the whole clip — so the Birth clip is PLAYED AT A RATE:
   `timeScale = (3367 − 2233) / 1000 / airTime`, which lands the body on the buff's own clock.
 - The height is the model's own (~440). 0.6× and 0.35× were recorded beside it and the developer
@@ -303,6 +314,13 @@ Most abilities carry no `Effectsound` and sound themselves off their effect mode
 `Effectsound` is a **label** into `UI\SoundInfo\AbilitySounds.slk`, never a path.
 `Effectsoundlooped` (the drains carry `SiphonManaLoop`) is a bed that plays for a channel.
 
+The cast plays ONE sound: the first of the row's models that has one. A spell with a second on
+its buff's model has to ask for it. Slow is that: `SlowCaster.mdx` parks `SNDXASLC`
+(SorceressCastAttack1.wav, the cast) and `[Bslo]`'s `slowtarget.mdx` parks `SNDXASLO`
+(SlowTarget.wav, on the slowed unit), so its handler emits the worn model with `soundOnly`: heard
+at the target, not drawn a second time (`soundWorn`, spells.ts). Howl of Terror is the other:
+`[BNht]`'s `HowlTarget.mdx` parks Spirit Link's `SNDXASPL`, on every unit the howl reaches.
+
 A bed is never the cast's sound too. The last guess for a cast sound is "whatever WAV lies in the
 effect's folder", and Cloud's folder holds only `CloudOfFogLoop1.wav`, so it opened with a full
 copy of its own bed over the bed (`playSpellSound`'s `bed`). Only a FIELD's bed is
@@ -351,7 +369,8 @@ in the world has to go with it. There are two shapes, and they need different te
   BUFFS, one on each end, and a buff does not know its caster walked away. `tickDrains` runs
   the same interrupt test and strips the drain buffs off **both** units, then cuts the beam by
   tag. It also snaps when the pair comes apart: the row's `Area1` (800, against a `Rng1` of
-  600/500) is the LEASH, measured hull to hull like the cast range. A drain transfers, and
+  600/500) is the LEASH, measured hull to hull like the cast range. A target that leaves the field
+  (`vanished`: Mirror Image's shuffle) breaks it too. A drain transfers, and
   which way depends on the target: from an ENEMY, DataA "Hit Points Drained" / DataB "Mana
   Points Drained" flow to the caster (a dot paired with a hot; a *negative* mana-regen buff on
   the victim, positive on the caster); to an ALLY, DataD "Life Transferred Per Second" / DataE
@@ -398,3 +417,19 @@ its clips run over them (`MapViewerScene.soundSpecialFx`, on the effect's own cl
 recipe is `DestroyEffect(AddSpecialEffectTarget("…\AIem\AIemTarget.mdl", hero, "origin"))`, and the
 tome chime is that model's `SNDXAITM` on its first frame. A map that wants the art silent imports a
 copy with the event removed (DotA ships two `…_NoSound.mdx`).
+
+## Spawned models (`SPNx<id>`)
+
+An animation event named `SPNx<id>` puts another model in the world: the id is a row of
+`Splats\SpawnData.slk`, the model plays its first clip once where the event's node stands, and goes
+(`handlers/mdx/eventobjectspn.js` in the viewer patch). **A spawned model does not spawn in its
+turn.** Of the install's spawn models only `ImpaleTargetDust.mdx` carries such an event, and it
+names itself (`SPNxCLID`, 966 ms in): acted on by every copy, one Impale would raise dust for ever.
+On a frame longer than those 966 ms all the copies were made inside that one frame, and the page
+ran out of memory and went black — Kobold Kingdom v2.0, whose town plays the dust every few
+seconds, on the slow frame that ends a dig (`tools/tests/render-spawn-event-test.cjs`). A finished
+copy also LEAVES the scene; only hidden, every one ever made stayed in its grid cell for the match.
+It leaves AFTER the frame's draw list is made (`Scene.update` lists the instances, then updates the
+emitted objects), so the scene drops whatever has left it before it draws (`ow3DropDetached`):
+0.4.73 drew it, read `scene.camera` off null, and froze the match for good on a blood puff that ran
+out on screen. Test a change here with the DRAW calls, not `update` alone.

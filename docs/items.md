@@ -164,35 +164,36 @@ measured around the caster while the click lands anywhere on the map (`Rng1` = 9
 cannot stand in for the list: Blizzard (`AHbz`), the spell the circle exists for, carries
 `targs1` = `_` exactly as Far Sight does.
 
-## A non-combat consumable is cancelled by ANY damage
+## A non-combat consumable is cancelled by an attack, or by a spell of 20 points
 
 The ten `AIrg` rows — Healing Salve, both Clarity Potions, the Scroll of Regeneration, and the
 six Potions/Scrolls of Rejuvenation and Replenishment — are one family, and the game names it
 itself: every one of their Ubertips opens `|cff87ceebNon-Combat Consumable|r`. That label is the
-behaviour. Blizzard's classic site states the rule on the Healing Salve:
+behaviour. Blizzard's classic site: "canceled if the units using the potion are attacked or are
+hit by a spell which does damage"
+([heroitemscharged.shtml](https://classic.battle.net/war3/basics/heroitemscharged.shtml)).
 
-> "This ability will be canceled if the units using the potion are attacked or are hit by a
-> spell which does damage."
-> — [classic.battle.net/war3/basics/heroitemscharged.shtml](https://classic.battle.net/war3/basics/heroitemscharged.shtml)
+How hard, the [Items Lab](../tools/items-lab/README.md) asked the 1.30.4 client:
 
-**There is no damage threshold.** This is the trap the implementation fell into once: a
-20-damage bar taken from Liquipedia and confirmable in no file left a salve running through the
-whole early game, where a Footman's or a Ghoul's blow lands for less than that — so the one
-period the salve exists for was the one period it could not be broken in. The rows do carry two
-booleans of their own (`DataD1`/`DataE1`, typed `bool` as `irl4`/`irl5` in `AbilityMetaData`),
-but no shipped WorldEditStrings names them and the Hive thread on the Clarity Potion reports the
-editor mislabels them anyway — so nothing is gated on either. All ten rows carry `DataE1 = 1`.
+* an **attack** ends it at ANY size — a Footman's or a Ghoul's blow, one single point;
+* a **spell** ends it from **20 points** up (`REGEN_BREAK_SPELL`), counted BEFORE armour and
+  resistances: 19 leaves it pouring and 20 ends it, on a footman the spell lands on doubled and on
+  a hero it lands on halved alike.
 
-The other half of the rule is **where** it is enforced. It is any path that removes hit points,
-not the attack path:
+(The 20 was once applied to everything here, attacks included, and was taken out for that; then no
+threshold was applied to anything. Each was half of it.) No **dispel** ends it, and neither does
+becoming invulnerable, though a blow struck at the invulnerable drinker does. The rows carry two
+booleans of their own (`DataD1`/`DataE1`); nothing is gated on either.
 
-| path | why it counts |
+It is enforced on every path that removes hit points, each passing its own raw figure:
+
+| path | what counts |
 |---|---|
 | `landDamage` | attacks and spell damage alike, before the mana shield — being hit is being hit even when a shield eats the blow |
-| `tickBuffs` (a `dot`) | "hit by a spell which does damage": you cannot regenerate through a Rain of Fire — except a **poison** (`nonLethal`: Slow Poison, Envenomed Spears, the creeps' `ACvs`, Poison Sting/Arrows, Orb of Venom), whose tick never cancels it; the attack that delivered the poison still does |
-| `spiritLinkSplit` | reported to Blizzard and [dismissed as not-a-bug](https://us.forums.blizzard.com/en/warcraft3/t/critical-strike-cancels-non-combat-healing-via-spirit-link/36256) — a crit on the linked hero dispels the linked Spirit Walker's salve |
-| `tickLightningShields` | the shield's aura damage is damage |
-| `tickDevour` | being digested is being damaged |
+| `tickBuffs` (a `dot`) | each bite is a spell of its own size — except a **poison** (`nonLethal`: Slow Poison, Envenomed Spears, the creeps' `ACvs`, Poison Sting/Arrows, Orb of Venom), whose tick never cancels it; the attack that delivered the poison still does |
+| `spiritLinkSplit` | reported to Blizzard and [dismissed as not-a-bug](https://us.forums.blizzard.com/en/warcraft3/t/critical-strike-cancels-non-combat-healing-via-spirit-link/36256) — a crit on the linked hero ends the linked Spirit Walker's salve |
+| `tickLightningShields` | the shield's bite |
+| `tickDevour` | being digested |
 
 `breakItemRegen` is the one implementation of it. Both halves of a Rejuvenation go together —
 that is what the single `ITEM_REGEN_GROUP` prefix is for — and the mana half is a stat bonus, so
@@ -217,9 +218,9 @@ of them ever asked the inventory:
 | Goblin Night Scope | `AIuv` | `Ault` — Ultravision | `u.sightNight` |
 | Gem of True Seeing | `Adt1` | `Adet` — Detect | `u.detectRadius` |
 
-`Adet` is the tell that this was always the missing half: no unit in 1.30.4 lists it, the audit
-calls it "a dead row kept for custom maps", and the reason nothing lists it is that the **item**
-is what hands it out.
+`Adet` is the Sentry Ward's row (`[oeye] abilList` = `Adt1,Aeth`) as well as the Gem's. The audit
+called it dead for years and `KNOWN_ABILITIES` left it out, which is why no Sentry Ward detected
+anything until the Items Lab placed one.
 
 The attribute items are two codes, not one: `AIab`, and `Aamk` — Attribute Bonus, the hero skill,
 the same three columns — which a map may put on an item (Test of Balance's Helm of Valor and Blood
@@ -481,6 +482,10 @@ sees a card. The card only READS it: `itemReadyError` answers the same silent re
 stunned caster's spell gets, and `inventorySlots` marks the row `disabled` so the six buttons
 wear their `DIS*` twins — the same texture swap the command card makes, never a tint.
 
+A SCRIPT's `UnitUseItem*` is the exception: on a stunned or sleeping hero it answers true and the
+item is used the instant he can act again, while a hexed or a paused one's is refused and forgotten
+(`holdItemWhileStunned`; the 1.30.4 client, `tools/items-lab` I 984–995 and 1024).
+
 ## Whose shop it is
 
 A shop serves **its owner, its owner's allies, and — when nobody owns it — everybody**. It never
@@ -580,6 +585,11 @@ right after the shop's `SELL_ITEM`, a powerup included — "Acquires an item" is
 (a powerup whose whole effect is the map's `Tob_Items` pickup trigger) was paid for and did nothing.
 Sell before pickup is OURS.
 
+The SALE is the SHOP's event ("Sells an item (from shop)", `UI\WorldEditStrings.txt`): it is filed
+under the shop's owner and `GetTriggerUnit` is the shop, as `GetSellingUnit` is; the hero is
+`GetBuyingUnit` alone. Founders of the North's Great Chest removes `GetTriggerUnit()` once its one
+item is taken, and while that answered the buyer it removed the player's hero.
+
 `ItemData.slk` grew a `stackMax` column in 1.31 — "Stats - Max Stacks", `ista` in a map's object
 data. It is 0 on every stock row through 2.0.4, so only a MAP turns it on (Test of Balance sets
 it on 68 items). Above zero, an item a unit ACQUIRES pours its charges into one of the same
@@ -648,6 +658,24 @@ spell events answer `GetSpellTargetItem`. A row that names `item` and no other k
 unit or bare ground with [Errors] `Targetitem`, "Must target an item." Allstars' "Send Item"
 (`A0AQ`/`A05A`, Channel with `targs1 = item`) is the spell this exists for; its trigger moves
 what `GetSpellTargetItem` names.
+
+## What the Items Lab settled
+
+The [Items Lab](../tools/items-lab/README.md) plays every item on the real 1.30.4 client and in
+OpenWar3 and compares the two. Its "What it showed" is the list of rules read there; the ones that
+decide where code goes:
+
+* **The Amulet of Spell Shield is a clock on the HERO** (`SimUnit.spellShieldCooldown`), not a buff
+  and not the item's; the Rune of Shielding is a buff. `consumeSpellShield` is asked where a spell
+  LANDS, by `applySpellEffect` for an aimed one and by the handler, body by body, for a chain or a
+  splash (`SpellApi.shielded`).
+* **True Sight wakes** half a second after it arrives (`DETECT_WAKE`) and reaches whoever is lent the
+  carrier's sight.
+* **Summons stand on a spiral** round one point, 200 ahead of the caster or where he aimed
+  (`MapViewerScene.summonSpot`). There is no fan.
+* **A use that empties an item** raises USE and then DROP; a powerup raises PICKUP and then DROP.
+* **A dispel aimed by the Wand of Neutralization** needs something to take (`targetRules.ts`,
+  `dispellable`).
 
 ## Three rows that needed reading closely
 

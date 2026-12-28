@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -606,6 +606,10 @@ const SPELL_SOUND_ART: Record<string, (d: AbilityDef) => string[]> = {
   // outright so the buff row's StarfallTarget (whose event is the per-impact Rain of Fire
   // crash) can never be the one the chain finds first.
   AEsf: (d) => [d.fxArt],
+  // Slow and Howl of Terror: everything but the buff's model, whose sound is heard on the units
+  // it lands on (spells.ts `soundWorn`) — or a map's copy with no Casterart would say it twice.
+  Aslo: (d) => [d.targetArt, d.casterArt, d.specialArt, d.effectArt],
+  ANht: (d) => [d.targetArt, d.casterArt, d.specialArt, d.effectArt],
 };
 // The looping bed a channelled area field lays down for as long as it runs. This is DATA,
 // not a hardcode: the label rides on the field (SpellFieldInit.loopSound), taken from the
@@ -675,6 +679,8 @@ const DUSK_SOUND = "WolfSound";
  *  default). Named here because the sim unit and its model are now made in two steps and
  *  both have to be told the same thing. */
 const TRAINED_FACING = (3 * Math.PI) / 2;
+/** How far ahead of its caster a summon lands when its row names no `Area1` (every stock row says 200). */
+const SUMMON_AHEAD = 200;
 
 /** A lobby `Controller` as common.j's `mapcontrol` — what `applyLobby` hands the script for
  *  each slot. An empty seat ("open"/"closed") never reaches that handoff, and a slot the MAP
@@ -753,7 +759,8 @@ const CANCEL_FX: Record<PlayableRace, string> = {
 
 // WC3's real ground indicator for a point-target area spell (Blizzard, Flame Strike,
 // …), painted under the cursor while the ability is armed (issue #20). One texture per
-// caster race — the game colour-codes the ring by race (all four verified in War3.mpq).
+// player's race — the game colour-codes the ring by race: `UI\war3skins.txt` `PlacementCursor`,
+// one row in each race's section. ATTACK GROUND is aimed with the same one.
 const AOE_SPLAT_TEXTURE: Record<PlayableRace, string> = {
   human: "ReplaceableTextures\\Selection\\SpellAreaOfEffect.blp",
   nightelf: "ReplaceableTextures\\Selection\\SpellAreaOfEffect_NE.blp",
@@ -1028,6 +1035,7 @@ interface W3xMap {
   waterTextures: ArrayLike<unknown>;
   units: unknown[];
   doodads: HideableWidget[];
+  terrainDoodads: HideableWidget[]; // the cave mouths and floors set INTO the cliffs (YCr1 …)
   doodadsReady: boolean;
   unitsReady: boolean;
 }
@@ -2342,7 +2350,7 @@ export class MapViewerScene {
    *  local height above that unit's feet the sim stamped — see followedFxPos. `parented` is
    *  the stronger form of the same idea: the instance hangs off one of that unit's BONES and
    *  so must not be positioned here at all (see spawnEffect's `attach`). */
-  private effects: Array<{ inst: SpawnInstance; t: number; hold?: boolean; follow?: number; zOff?: number; parented?: boolean }> = [];
+  private effects: Array<{ inst: SpawnInstance; t: number; hold?: boolean; follow?: number; zOff?: number; parented?: boolean; key?: number }> = [];
   /** Effects mid-Birth that owe a handoff to their looping Stand — the `"hold"` EffectAnim,
    *  the same shape as `itemBirthing`. */
   private effectBirthing: Array<{ inst: SpawnInstance; standIdx: number; birthEnd: number }> = [];
@@ -3297,6 +3305,8 @@ export class MapViewerScene {
    *  down to a fifth of its life (`SetDestructableLife(gg_dest_LTe1_1140, 0.20 * life)`), and
    *  without this the gate on screen would still have taken all 500. */
   private syncDestructibleToSim(d: MapDestructible): void {
+    const tree = this.simTreeNode(d);
+    if (tree && d.life > 0) tree.hp = d.life;
     const simId = this.destSimByDoo.get(d.id);
     const u = simId !== undefined ? this.rts?.simWorld.units.get(simId) : undefined;
     if (!u) return;
@@ -3323,7 +3333,9 @@ export class MapViewerScene {
       // 4x4Default tree shadows all four 64-unit vision cells it stands on (#43).
       const fp = this.footprintFor(t.pathTex, t.angle);
       const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-      const tree = world.addTree(t.x, t.y, undefined, blockRadius);
+      // Its own life, which is how long it stands under an axe (SimTree.hp).
+      const life = t.destId !== undefined ? this.destructibleById(t.destId)?.life : undefined;
+      const tree = world.addTree(t.x, t.y, life || undefined, blockRadius);
       this.treeFogRadius.set(fogKey(t.x, t.y), blockRadius);
       if (fp) this.nodeFootprints.set(tree.id, { fp, x: t.x, y: t.y });
       if (t.destId !== undefined) {
@@ -4217,11 +4229,8 @@ export class MapViewerScene {
       case "fix":
         rts.fix(e.p, e.fix);
         return;
-      case "lock": {
-        const u = rts.simWorld.units.get(e.unit);
-        if (u) u.spawning = e.secs;
-        return;
-      }
+      case "lock":
+        return; // older recordings: a summon used to be held for its Birth clip, and no longer is
       case "ally":
         rts.setPlayerAlliance(e.p, e.other, e.type, e.on);
         return;
@@ -4571,7 +4580,7 @@ export class MapViewerScene {
       interfaceShown: this.interfaceShown,
       userUi: this.userUi,
       userControl: this.userControl,
-      destructibles: this.destructibles.map((d) => [d.id, d.life] as [number, number]),
+      destructibles: this.destructibles.map((d) => [d.id, this.lifeOf(d)] as [number, number]),
       destClips: this.destructibles.flatMap((d) => (d.clip ? [[d.id, d.clip.re, d.clip.at, d.clip.hold] as [number, string, number, boolean]] : [])),
       destFlags: this.destructibles.flatMap((d) =>
         d.id < SCRIPT_DESTRUCTIBLE_BASE && (d.removed || d.invulnerable || d.hidden) ? [[d.id, !!d.removed, !!d.invulnerable, !!d.hidden] as [number, boolean, boolean, boolean]] : []),
@@ -4581,7 +4590,7 @@ export class MapViewerScene {
       // or the body that is its other half in the saved world (restoreScriptDestructibles).
       scriptDestructibles: [...this.scriptDestructibles.values()].map((d): SavedScriptDestructible => ({
         id: d.id, typeId: d.typeId, x: d.x, y: d.y, z: d.z, angle: d.angle, scale: [d.scale[0], d.scale[1], d.scale[2]],
-        variation: this.scriptDestVariation.get(d.id) ?? 0, life: d.life, removed: !!d.removed, invulnerable: !!d.invulnerable, hidden: !!d.hidden,
+        variation: this.scriptDestVariation.get(d.id) ?? 0, life: this.lifeOf(d), removed: !!d.removed, invulnerable: !!d.invulnerable, hidden: !!d.hidden,
         tree: this.simTreeOfDest.get(d.id) ?? -1, body: this.destSimByDoo.get(d.id) ?? -1,
       })),
       nextScriptDestructible: this.nextScriptDestructible,
@@ -4770,7 +4779,10 @@ export class MapViewerScene {
       if (life === undefined) continue;
       const was = beforeDest.get(d.id) ?? 0;
       d.life = life;
-      if (d.isTree) continue;
+      if (d.isTree) {
+        this.syncDestructibleToSim(d); // a save from before a tree's life was its own says 50 for every one
+        continue;
+      }
       if (life <= 0 && was > 0) this.poseDestructibleDead(d);
       else if (life > 0 && was <= 0) this.playDestructibleClip(d, /^stand$/i, false);
     }
@@ -4784,7 +4796,7 @@ export class MapViewerScene {
       if (d.clip) d.clip.at = at;
     }
     // Ground items, corpses and missiles in flight: each wants its model.
-    for (const it of world.items.values()) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
+    for (const it of world.items.values()) void this.spawnItemModel(it.id, it.itemId);
     for (const c of world.corpses.values()) if (!c.raised) void this.spawnCorpseBody(c.id, c.unitId, c.x, c.y, c.facing);
     for (const p of world.projectiles.values()) {
       if (this.projectileLoading.has(p.id) || !p.art) continue;
@@ -5942,6 +5954,9 @@ export class MapViewerScene {
         .filter((s) => s.controller === "computer" && LEGION_TD_SEATS.has(s.id))
         .map((s) => ({ player: s.id, difficulty: s.aiDifficulty ?? MELEE_AI_NORMAL })));
     }
+    // Every other computer the script declares: its units cast by themselves, AI or no AI.
+    const declared = this.mapScript?.setup;
+    if (declared) this.rts.seatIdleCasters((p) => declared.players.get(p)?.controller === MAP_CONTROL.COMPUTER);
     if (save) this.applySave(save);
     this.rts.holdWorld(false); // the map has had its say — let the world run
     console.info(`[openwar3] Custom map: ${seeds.length} pre-placed player unit(s) seeded owned (issue #33)${dummies ? `, plus ${dummies} model-less dummy unit(s)` : ""}.`);
@@ -7876,7 +7891,7 @@ export class MapViewerScene {
       // A client's frames are the host's, and so is the script that answers them.
       if (this.mapScreenView?.frames) this.rts?.sendMapFrame(frame, event);
       else this.mapScript?.interp.fireFrameEvent(frame, event, this.localPlayer);
-    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consoleButton(name) ?? this.consoleUi?.pieceBox(name) ?? null);
+    }, (name) => this.multiboard?.frameBox(name) ?? this.hud?.consolePiece(name) ?? this.consoleUi?.pieceBox(name) ?? null);
     this.multiboard = new MultiboardOverlay(ui, this.liveAssets, skin, (mb) => {
       const screens = this.mapScreenView ? null : this.mapScript?.interp.rt.screens;
       if (screens) return screens.foldHere(mb);
@@ -8298,60 +8313,57 @@ export class MapViewerScene {
     }
   }
 
-  /** Where to place a summoned unit, on the nearest free tile of the UNIT grid.
+  /** Where to place a summoned unit: `ahead` of (x, y) along `facing` if that ground is free, else
+   *  the first free cell of the spiral round it.
    *
-   *  `atPoint` is the difference between the two kinds of summon WC3 has, and getting it
-   *  wrong is very visible:
-   *   • false — (x, y) is the CASTER. The unit materializes a step in front of them, the
-   *     way the Far Seer's wolves trot out ahead of him.
-   *   • true  — (x, y) is a point the player TARGETED (Serpent Ward, Healing Ward, Sentry
-   *     Ward, Stasis Trap, Inferno, Force of Nature). The unit belongs exactly there.
-   *     Applying the forward step here threw every ward ~96 units PAST the click, in
-   *     whatever direction the hero happened to be facing.
+   *  `ahead` is the difference between the two kinds of summon WC3 has, and getting it wrong is
+   *  very visible:
+   *   - a CASTER's (x, y): the unit materializes the row's `Area1` (200) in front of him, the way
+   *     the Far Seer's wolves trot out ahead of him;
+   *   - 0, a point the player TARGETED (Serpent Ward, Healing Ward, Stasis Trap, Inferno, Force
+   *     of Nature). The unit belongs exactly there: a forward step threw every ward past the click.
    *
-   *  The snap honours footprint PARITY (snapForFootprint), it does not just take the cell
-   *  centre: a Serpent Ward's collision of 16 is a 2×2 (even) footprint, which WC3 centres
-   *  on a cell CORNER. Centre-snapping an even footprint puts the unit half a cell off the
-   *  grid its own footprint math (footprintFits/footprintOrigin) assumes — the ward reads
-   *  as sitting on the coarse building lattice instead of the unit one. */
-  private summonSpot(x: number, y: number, facing: number, collision: number, atPoint: boolean, claimed: Set<string>): [number, number] {
-    const dist = atPoint ? 0 : 96; // the step in front of the caster — never past a target point
-    const fx = x + Math.cos(facing) * dist;
-    const fy = y + Math.sin(facing) * dist;
-    if (this.grid) {
-      const n = footprintCells(collision);
-      // Index by the footprint's own anchor cell, not worldToCell: an even footprint (a
-      // Serpent Ward's collision of 16 is 2×2) anchors on the cell CORNER, and seeding the
-      // search from the wrong parity is what put wards half a cell off the unit grid.
-      const [cx, cy] = this.grid.footprintAnchor(fx, fy, n);
-      // `claimed` are the cells already handed out this frame. The sim reserves a
-      // footprint only on settle (a tick later), so without this a multi-unit summon
-      // aimed at ONE point — Force of Nature's treants, Storm/Earth/Fire — would hand
-      // every copy the same cell and stack them. The caster-relative summons never hit
-      // this because summonMany fans their facings, and that fan is what the forward
-      // step turns into distinct spots.
-      //
-      // A claim is the whole FOOTPRINT, every cell of it (footprintFits' own n×n, `half` back
-      // from the anchor), never just the anchor: two summons the same fan of facings sends to
-      // the same spot — the Book of the Dead's three Skeleton Warriors and then its three
-      // Skeleton Archers — were handed neighbouring anchors whose 2×2 footprints OVERLAPPED,
-      // and the sim's settle then shoved each archer up to a hundred units clear of the spot
-      // its RaiseSkeleton burst had been stamped on. The bursts played in a heap under the
-      // warriors and every archer arrived without one (issue #175).
-      const half = n >> 1;
-      const cells = (ax: number, ay: number): string[] => {
-        const out: string[] = [];
-        for (let y = ay - half; y < ay - half + Math.max(1, n); y++) for (let x = ax - half; x < ax - half + Math.max(1, n); x++) out.push(`${x},${y}`);
-        return out;
-      };
-      const unclaimed = (sx: number, sy: number): boolean => !cells(sx, sy).some((c) => claimed.has(c));
-      const spot = this.grid.nearestFit(cx, cy, n, 14, unclaimed) ?? this.grid.nearestFit(cx, cy, n, 14) ?? this.grid.nearestWalkable(cx, cy, 14);
-      if (spot) {
-        for (const c of cells(spot[0], spot[1])) claimed.add(c);
-        return this.grid.footprintCenter(spot[0], spot[1], n);
-      }
+   *  The spiral is the 1.30.4 client's own, read off where the Book of the Dead's six skeletons
+   *  land (tools/items-lab G: 200,0 / 176,-76 / 240,-76 / 272,-12 / 176,52 / 304,-108 for a hero at
+   *  0,0 facing east, and the same offsets about the point for one facing 90 or 200): ring by ring,
+   *  each from the cell beside its bottom-left corner, along the bottom, up the right side, back
+   *  along the top, down the left (`PathingGrid.spiralFit`). */
+  private summonSpot(x: number, y: number, facing: number, collision: number, ahead: number, claimed: Set<string>): [number, number] {
+    const fx = x + Math.cos(facing) * ahead;
+    const fy = y + Math.sin(facing) * ahead;
+    if (!this.grid) return [fx, fy];
+    const n = footprintCells(collision);
+    // Index by the footprint's own anchor cell, not worldToCell: an even footprint (a Serpent
+    // Ward's collision of 16 is 2×2) anchors on the cell CORNER, and seeding the search from the
+    // wrong parity is what put wards half a cell off the unit grid.
+    const [cx, cy] = this.grid.footprintAnchor(fx, fy, n);
+    // `claimed` are the cells already handed out this frame. The sim reserves a footprint only on
+    // settle (a tick later), so without this a multi-unit summon would hand every copy the same
+    // cell and stack them.
+    //
+    // A claim is the whole FOOTPRINT, every cell of it (footprintFits' own n×n, `half` back from
+    // the anchor), never just the anchor: the Book of the Dead's three Skeleton Warriors and then
+    // its three Archers were handed neighbouring anchors whose 2×2 footprints OVERLAPPED, and the
+    // sim's settle then shoved each archer up to a hundred units clear of the spot its
+    // RaiseSkeleton burst had been stamped on (issue #175).
+    const half = n >> 1;
+    const cells = (ax: number, ay: number): string[] => {
+      const out: string[] = [];
+      for (let y = ay - half; y < ay - half + Math.max(1, n); y++) for (let x = ax - half; x < ax - half + Math.max(1, n); x++) out.push(`${x},${y}`);
+      return out;
+    };
+    const unclaimed = (sx: number, sy: number): boolean => !cells(sx, sy).some((c) => claimed.has(c));
+    // The very spot, to the unit, where it is free (tools/abilities-lab: a ward aimed at 450,0 stands
+    // at 450,0). Only one that has to move aside lands on a cell.
+    if (unclaimed(cx, cy) && this.grid.footprintFits(cx, cy, n, "ground")) {
+      for (const c of cells(cx, cy)) claimed.add(c);
+      return [fx, fy];
     }
-    return [fx, fy];
+    const spot = this.grid.spiralFit(cx, cy, n, 14, unclaimed) ?? this.grid.spiralFit(cx, cy, n, 14) ?? this.grid.nearestWalkable(cx, cy, 14);
+    if (!spot) return [fx, fy];
+    for (const c of cells(spot[0], spot[1])) claimed.add(c);
+    // …snapped to the footprint's PARITY, so the ward reads as sitting on the unit grid.
+    return this.grid.footprintCenter(spot[0], spot[1], n);
   }
 
   /** Where a freshly-trained unit exits its production building. WC3: units leave
@@ -8633,13 +8645,8 @@ export class MapViewerScene {
     const simId = this.rts.addSimUnit(def, x, y, facing, owner, team, constructionTime, returns);
     this.stampBuilding(def, simId, x, y, fp, false);
     if (def.model) {
-      // A HEADLESS world waits for a summon's body before it steps again (`bodiesOwed`).
-      const owed = this.headless && !!onBody;
-      if (owed) this.bodiesOwed++;
       void this.spawnUnit(def, x, y, owner, team, constructionTime, facing, simId, true).then((id) => {
         if (id !== null) onBody?.(id);
-      }).finally(() => {
-        if (owed) this.bodiesOwed--;
       });
     }
     return simId;
@@ -9283,7 +9290,7 @@ export class MapViewerScene {
    *  sequence we just opened on, so a model that is one Birth and nothing else is taken down
    *  the moment its Birth ends instead of holding its last frame for the rest of a flat 2 s.
    *  (The Obsidian Statue's replenish art is four such models; see spells.ts.) */
-  private async spawnEffect(path: string, x: number, y: number, z: number, life = 2.5, anim?: EffectAnim, follow = 0, zOff = 0, attach?: string[]): Promise<void> {
+  private async spawnEffect(path: string, x: number, y: number, z: number, life = 2.5, anim?: EffectAnim, follow = 0, zOff = 0, attach?: string[], key = 0): Promise<void> {
     const map = this.viewer.map;
     if (!map) return;
     let model = this.effectModels.get(path);
@@ -9292,6 +9299,7 @@ export class MapViewerScene {
       this.effectModels.set(path, model);
     }
     if (!model || !this.viewer.map) return;
+    if (key && this.endedFx.delete(key)) return; // called off while its model was loading
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
     // A bone was named and the unit is still standing: hang the model off it and let the
@@ -9345,7 +9353,18 @@ export class MapViewerScene {
       const iv = inst.model?.sequences?.[birth]?.interval;
       if (standIdx >= 0 && iv) this.effectBirthing.push({ inst, standIdx, birthEnd: iv[1] });
     }
-    this.effects.push({ inst, t: life, hold: anim === "hold", follow: follow || undefined, zOff, parented: !!node });
+    this.effects.push({ inst, t: life, hold: anim === "hold", follow: follow || undefined, zOff, parented: !!node, ...(key ? { key } : {}) });
+  }
+
+  /** Keys of effects ended before their model had loaded (SimSpellEffect.end). */
+  private readonly endedFx = new Set<number>();
+
+  /** The sim called a keyed effect off (a dispelled Sentinel's owl): its clock is run out, so the
+   *  next updateEffects plays its Death. One not on screen yet is remembered and never raised. */
+  private endFx(key: number): void {
+    const e = this.effects.find((f) => f.key === key);
+    if (e) e.t = 0;
+    else this.endedFx.add(key);
   }
 
   /** Sim corpses this renderer has bodied (or is loading a body for) — see the corpse pass in
@@ -9377,7 +9396,7 @@ export class MapViewerScene {
 
   /** Spawn the ground model for a dropped item (its own .mdx, its Birth clip and then
    *  its looping Stand) at the item's position. Cached by model path like spell effects. */
-  private async spawnItemModel(itemId: number, itemDefId: string, x: number, y: number): Promise<void> {
+  private async spawnItemModel(itemId: number, itemDefId: string): Promise<void> {
     if (this.itemInstances.has(itemId) || this.itemLoading.has(itemId)) return;
     const def = this.items.get(itemDefId);
     const path = def?.model || "Objects\\InventoryItems\\TreasureChest\\treasurechest.mdx";
@@ -9392,12 +9411,15 @@ export class MapViewerScene {
     this.itemLoading.delete(itemId);
     const map = this.viewer.map;
     // The item may have been picked up while its model was still loading.
-    if (!model || !map || !this.rts?.simView.items.has(itemId) || this.itemInstances.has(itemId)) return;
+    const lying = this.rts?.simView.items.get(itemId);
+    if (!model || !map || !this.rts || !lying || this.itemInstances.has(itemId)) return;
     const inst = model.addInstance();
     inst.setScene(map.worldScene);
-    this.loc3[0] = x;
-    this.loc3[1] = y;
-    this.loc3[2] = this.rts.floorAt(x, y);
+    // Where it lies NOW: taken up and laid somewhere else while the model streamed in, the second
+    // laying found the first still loading and left it to this one.
+    this.loc3[0] = lying.x;
+    this.loc3[1] = lying.y;
+    this.loc3[2] = this.rts.floorAt(lying.x, lying.y);
     inst.setLocation(this.loc3);
     if (def && def.scale !== 1) inst.setUniformScale(def.scale);
     const seqs = inst.model?.sequences ?? [];
@@ -12436,8 +12458,13 @@ export class MapViewerScene {
     return this.nearestDoodadWidget(d.x, d.y, doodads);
   }
 
+  /** Its life now: a standing tree's is spent in the sim (SimTree.hp), everything else's here. */
+  private lifeOf(d: MapDestructible): number {
+    return this.simTreeNode(d)?.hp ?? d.life;
+  }
+
   private snapshotOf(d: MapDestructible): DestructableSnapshot {
-    return { id: d.id, typeId: d.typeId, name: this.westring(d.name), x: d.x, y: d.y, life: d.life, maxLife: d.maxLife, occH: d.occH };
+    return { id: d.id, typeId: d.typeId, name: this.westring(d.name), x: d.x, y: d.y, life: this.lifeOf(d), maxLife: d.maxLife, occH: d.occH };
   }
 
   private destructibleSnapshot(id: number): DestructableSnapshot | null {
@@ -12646,6 +12673,12 @@ export class MapViewerScene {
     this.destructibleDeaths.push(id);
   }
 
+  /** A standing TREE record's node in the sim, where its life is spent. */
+  private simTreeNode(d: MapDestructible): { hp: number } | undefined {
+    const id = this.simTreeOfDest.get(d.id);
+    return id === undefined ? undefined : this.rts?.simWorld.trees.get(id);
+  }
+
   /** Script-planted trees felled in the dark, posed as stumps when next seen (flushPendingFells). */
   private pendingFellWidgets = new Set<HideableWidget>();
 
@@ -12671,7 +12704,7 @@ export class MapViewerScene {
     if (!world || !d.isTree || d.life <= 0 || this.simTreeOfDest.has(d.id)) return;
     const fp = d.pathTex ? this.footprintFor(d.pathTex, d.angle) : null;
     const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-    const tree = world.addTree(d.x, d.y, undefined, blockRadius);
+    const tree = world.addTree(d.x, d.y, d.life, blockRadius);
     this.treeFogRadius.set(fogKey(d.x, d.y), blockRadius);
     if (fp) this.nodeFootprints.set(tree.id, { fp, x: d.x, y: d.y });
     this.simTreeOfDest.set(d.id, tree.id);
@@ -13025,8 +13058,8 @@ export class MapViewerScene {
 
   /** AoE cast indicator at the cursor while a point-target area spell (Blizzard,
    *  Flame Strike, …) or an area-aimed ITEM (the Staff of Negation, the Staff of Silence,
-   *  the Wand of Negation) is armed — WC3's real per-race SpellAreaOfEffect ground splat,
-   *  sized to the ability's area of effect (issue #20). Painted through the ubersplat
+   *  the Wand of Negation) or a siege unit's ATTACK GROUND is armed — WC3's real per-race
+   *  SpellAreaOfEffect ground splat, sized to the area it covers (issue #20). Painted through the ubersplat
    *  overlay so it's genuinely coplanar with the terrain (flats, slopes, ramps). The
    *  units the spell would hit are green-tinted (rts.setAoeHighlight) so the player
    *  sees its valid targets — friendly fire included — before clicking. */
@@ -14566,7 +14599,7 @@ export class MapViewerScene {
       },
       commandCard: () => this.commandCard(),
       cardPage: () => this.cardPage,
-      runCommand: (id, clicked) => this.runCommand(id, clicked),
+      runCommand: (id, clicked, queued) => this.runCommand(id, clicked, queued),
       commandClick: () => this.commandClick(),
       unloadCargo: (hostId, passengerId) => !!this.rts?.unloadCargo(hostId, passengerId),
       inventory: () =>
@@ -16461,12 +16494,9 @@ export class MapViewerScene {
       // A stopped world skews every average in the log — mark both edges so the report's
       // timeline says which flat stretch was a pause and which was a stall.
       perfLog.note(on ? "paused" : "resumed");
-      // The portrait bust runs a rAF loop of its OWN (render/modelViewer.ts), on its own canvas
-      // and its own viewer, so zeroing the world's step does not reach it — the head went on
-      // breathing over a stopped battlefield. `stop` is already a pause there rather than a
-      // teardown ("fresh dt on resume"), so the clip picks up mid-breath when the match does.
-      if (on) this.portraitViewer?.stop();
-      else if (this.portraitFor !== null || this.portraitTalkKey) this.portraitViewer?.start();
+      // The portrait bust is NOT part of the still picture: it runs a rAF loop of its own
+      // (render/modelViewer.ts), and is left running, so the selected unit goes on breathing in
+      // the console while the match is stopped (the developer's rule, docs/pause.md).
     }
     const veil = this.veiled;
     if (veil !== this.pauseUiVeil) {
@@ -17895,9 +17925,10 @@ export class MapViewerScene {
    *  the bottom row in learn-list order, the ultimate takes column 3. Non-heroes
   /** Tooltip body for a spell button: the per-rank Ubertip, with its `<code,Field>`
    *  placeholders resolved to the real values. The mana cost rides the tooltip's cost
-   *  row (with the game's own ToolTipManaIcon) rather than being prepended here —
-   *  and cooldown is deliberately absent, because classic WC3 never shows it in a
-   *  tooltip (GlobalStrings.fdf has no cooldown label; the radial sweep is the tell). */
+   *  row (with the game's own ToolTipManaIcon) rather than being prepended here. The
+   *  cooldown is not in the body either: classic WC3 never prints one (GlobalStrings.fdf
+   *  has no label for it), so ours stands apart, in the slab's top right corner
+   *  (`CommandButton.cooldown`). */
   private abilityDesc(def: AbilityDef, rank: number): string {
     const raw = def.uberTips[Math.min(rank, def.uberTips.length) - 1] || def.uberTips[0] || "";
     return this.tipText(raw, def, rank);
@@ -17948,7 +17979,7 @@ export class MapViewerScene {
     if (code === "Aroo") return !su.uprooted;
     if (code === "AEim") return !!su.immolation;
     if (code === "ANms") return su.buffs.some((b) => b.kind === "manaShield");
-    if (code === "Amfl") return su.order === "cast" && su.pendingCast?.code === "Amfl" && !!su.pendingCast.fired; // the flare is lit while she channels
+    if (code === "Amfl") return flareLit(su); // the flare is lit while she channels
     if (isStance(def)) return su.abilities.some((a) => a.code === code && a.autocastOn);
     if (def.autocast) return false;
     const lvl = def.levelData[0];
@@ -17968,7 +17999,8 @@ export class MapViewerScene {
       const ab = unit.abilities.find((a) => a.id === abilityId && a.level >= 1);
       if (!ab) continue;
       if (face !== null && this.toggleIsOn(unit, ab.code, def) !== face) continue;
-      const lvl = def.levelData[Math.min(ab.level, def.levelData.length) - 1];
+      const own = ab.def ?? def; // a script may have rewritten THIS unit's copy (SimAbility.def)
+      const lvl = own.levelData[Math.min(ab.level, own.levelData.length) - 1];
       const locked = unit.silenced || unit.stunned || unit.morphT > 0 || this.rts.simView.alreadyHidden(unit, ab.code);
       const broke = unit.mana < castCostOf(unit, def, lvl);
       // Lexicographic in one number: a cooldown is never anywhere near 1e6 seconds.
@@ -18002,6 +18034,7 @@ export class MapViewerScene {
     const { gold, lumber } = world.neutralPrice(shopId, this.localPlayer, ab.id);
     const stash = this.rts!.stashFor(this.localPlayer);
     const onCd = ab.cooldownLeft > 0;
+    const cooldown = lvl ? cooldownOf(ab, def, lvl) : 0;
     // The row asks for 0,0 — and so does every one of the lab's three wares (NeutralUnitFunc
     // [ngsp]/[nzep]/[ngir]), which have already flowed left to right across the top row
     // (pushTrainButtons). The Reveal takes the next free cell by the same rule.
@@ -18021,8 +18054,9 @@ export class MapViewerScene {
       cantAfford: stash.gold < gold || stash.lumber < lumber,
       col, row,
       active: this.rts!.orderMode === "cast" && this.rts!.armedCast?.shopId === shopId,
+      cooldown,
       cooldownLeft: onCd ? ab.cooldownLeft : 0,
-      cooldownFrac: onCd && lvl?.cooldown ? Math.max(0, Math.min(1, ab.cooldownLeft / lvl.cooldown)) : 0,
+      cooldownFrac: onCd && cooldown > 0 ? Math.max(0, Math.min(1, ab.cooldownLeft / cooldown)) : 0,
     }));
   }
 
@@ -18183,6 +18217,8 @@ export class MapViewerScene {
       const hidden = this.rts.simView.alreadyHidden(ready.unit, ab.code);
       // …and a NIGHT ability while the sun is up: Shadow Meld is dead by day (barredByDay).
       const daylight = this.rts.simView.barredByDay(ready.unit, ab.code);
+      // …and a Phase Shift while the dragon's Mana Flare burns (flareBarsShift).
+      const flaring = this.rts.simView.flareBarsShift(ready.unit, ab.code);
       // …and a cargo hold's two buttons answer to the hold: Load with no seat left, Unload
       // All with nobody aboard, are each a press that could only be refused (holdRoom /
       // garrison — docs/transports.md).
@@ -18206,7 +18242,9 @@ export class MapViewerScene {
       if (passive && !def.icon) continue;
       // …and the way BACK out of a form toggle is never on the clock (leavesForm): a statue's
       // "Gargoyle Form" is live while the 30 seconds Stone Form started are still running.
-      const onCd = ready.ab.cooldownLeft > 0 && !leavesForm(ready.unit.typeId, def);
+      const comingBack = leavesForm(ready.unit.typeId, def);
+      const onCd = ready.ab.cooldownLeft > 0 && !comingBack;
+      const cooldown = cooldownOf(ready.ab, def, ready.lvl);
       // What THIS press costs — a toggle's OFF half is free (castCostOf), and the wash and the
       // printed price both have to say so or the button reads as one the hero cannot afford.
       const manaCost = castCostOf(ready.unit, def, ready.lvl);
@@ -18260,7 +18298,7 @@ export class MapViewerScene {
         // planted Ancient with a queue that cannot pull itself up, a unit mid-morph, an
         // ability whose research is not in, one whose effect is already on the presser, a
         // night ability by day, and a script's `BlzUnitDisableAbility` on this unit.
-        disabled: muted || rootBlocked || morphing || !techMet || hidden || daylight || holdGate || scriptOff,
+        disabled: muted || rootBlocked || morphing || !techMet || hidden || daylight || flaring || holdGate || scriptOff,
         passive,
         // The green border marks the spell the unit is casting (or has armed) right
         // now — it is NOT the autocast toggle, which is a persistent setting and
@@ -18273,8 +18311,10 @@ export class MapViewerScene {
         // …and none on a STANCE either: Defend switched on is shown by its `Unart`
         // (BTNDefendStop, via toggleIsOn) — the border would be claiming an autocast it has not got.
         modal: def.autocast && !isStance(def) && ab.autocastOn && techMet,
+        // …and the half of a toggle that starts no clock (leavesForm, switchesOff) prints none.
+        cooldown: comingBack || switchesOff(ready.unit, def.code) ? 0 : cooldown,
         cooldownLeft: onCd ? ready.ab.cooldownLeft : 0,
-        cooldownFrac: onCd && ready.lvl.cooldown > 0 ? Math.max(0, Math.min(1, ready.ab.cooldownLeft / ready.lvl.cooldown)) : 0,
+        cooldownFrac: onCd && cooldown > 0 ? Math.max(0, Math.min(1, ready.ab.cooldownLeft / cooldown)) : 0,
       }));
     }
     // …for a hero that HAS skills to learn. A hero whose `Hero Abilities` list is empty has no
@@ -18323,20 +18363,21 @@ export class MapViewerScene {
     this.sounds?.playUi("InterfaceClick");
   }
 
-  /** `clicked`: the card already played the click at the mouse PRESS (HudDriver.commandClick). */
-  private runCommand(id: string, clicked = false): void {
+  /** `clicked`: the card already played the click at the mouse PRESS (HudDriver.commandClick).
+   *  `queued`: Shift was held (Stop and Hold Position, the two card buttons that ARE an order). */
+  private runCommand(id: string, clicked = false, queued = false): void {
     const rts = this.rts;
     if (!rts) return;
     const sent = rts.sendSeq;
     if (!clicked) this.commandClick(); // a hotkey, the gamepad, a spoken command
-    this.pressCommand(id);
+    this.pressCommand(id, queued);
     // A press that went to the host: draw the card NOW, off the prediction the command just
     // made, and hold it until the host has heard us (see heldCard). Drawn here rather than next
     // frame because next frame applies the payload that undoes it first.
     if (rts.sendSeq !== sent) this.heldCard = { key: this.cardHoldKey(), card: this.liveCommandCard() };
   }
 
-  private pressCommand(id: string): void {
+  private pressCommand(id: string, queued = false): void {
     if (!this.rts) return;
     if (id === "noop") return; // its click was played by runCommand / the card, like every other press
     if (id === "move" || id === "attack" || id === "attackground" || id === "patrol" || id === "rally" || id === "repair") {
@@ -18473,8 +18514,8 @@ export class MapViewerScene {
       return;
     }
     if (id === "stop" || id === "hold") {
-      if (id === "hold") this.rts.holdSelected();
-      else this.rts.stopSelected();
+      if (id === "hold") this.rts.holdSelected(queued);
+      else this.rts.stopSelected(queued);
       this.rts.orderMode = null;
       this.hud?.clearOrderMode();
       return;
@@ -19798,11 +19839,9 @@ export class MapViewerScene {
       const d = this.registry.get(s.typeId);
       if (!d) continue;
       void this.spawnUnit(d, s.x, s.y, s.owner, s.team, 0, s.facing, s.id).then(() => {
-        // Mid-materialise on the authority (`spawning` is the host's birth lock, still
-        // running): play the same birth clip the host's own summon path starts, or a
-        // client's Water Elemental simply POPS into the world fully formed. The record's
-        // own `spawning` keeps crossing with every payload, so the clip ends on the
-        // host's clock like everything else.
+        // Mid-materialise on the authority (`spawning` is still running there): play the same
+        // birth clip the host's own summon path starts, or a client's Water Elemental simply
+        // POPS into the world fully formed.
         if (s.spawning > 0) this.rts?.beginSummonBirth(s.id);
         // …and a unit that walks into view ALREADY a critter is owed its critter: the body just
         // attached is its own type's, and the swap that hexed it happened out of our sight.
@@ -19820,7 +19859,7 @@ export class MapViewerScene {
     }
     // …and gives it back when that record goes (the raise itself is below the frozen gate).
     if (this.rts?.frozenClient) this.releaseMineWidgets(world);
-    for (const it of this.rts?.drainSnapshotItemSpawns() ?? []) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
+    for (const it of this.rts?.drainSnapshotItemSpawns() ?? []) void this.spawnItemModel(it.id, it.itemId);
     // died=false: the applier removing an item means "no longer sent" (picked up, or eyes
     // left it) — there is no death burst to play.
     for (const id of this.rts?.drainSnapshotItemRemovals() ?? []) this.removeItemModel(id, false);
@@ -19940,10 +19979,11 @@ export class MapViewerScene {
       // …and a TORNADO walks through units (SimUnit.tornado), so it lands on the click whoever is
       // standing there. Only the ground has to hold it.
       const n = footprintCells(d.collision || 16);
-      const exact = s.swarm || (s.tornado && !!this.grid?.footprintClear(...this.grid.footprintAnchor(s.x, s.y, n), n));
-      const [sx, sy] = exact ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint, summonClaimed);
-      // The summon burst belongs on the SPOT the unit lands on, not on the caster —
-      // three wolves fan out around the Far Seer, and each arrives in its own.
+      // An INFERNO's demon stands where the meteor fell, whoever is there (tools/abilities-lab H 1770).
+      const exact = s.swarm || !!s.inferno || (s.tornado && !!this.grid?.footprintClear(...this.grid.footprintAnchor(s.x, s.y, n), n));
+      const [sx, sy] = exact ? [s.x, s.y] : this.summonSpot(s.x, s.y, s.facing, d.collision || 16, s.atPoint ? 0 : s.ahead ?? SUMMON_AHEAD, summonClaimed);
+      // The summon burst belongs on the SPOT the unit lands on, not on the caster:
+      // each of the Far Seer's wolves arrives in its own.
       if (s.summonArt) world.emitEffectAt(s.summonArt, sx, sy, true); // the model carries its own SND event
       // …and a summon whose ability names NO burst still announces itself, because in WC3
       // the sound of a ward going down is the WARD's own: every one of them (`[AOsw]` Serpent
@@ -19968,9 +20008,8 @@ export class MapViewerScene {
         // A RESURRECTED unit is the one that died, as a revived hero is (see drainTrained above).
         const returns = s.returns && !world.units.has(s.returns) ? s.returns : undefined;
         if (returns) world.bodyReturned(returns);
-        // Made on THIS step (spawnUnitNow); its Birth clip, and the spawn lock that clip times,
-        // wait for the body (`summonBirth`).
-        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, undefined, (id) => this.summonBirth(id), returns);
+        // Made on THIS step (spawnUnitNow); its Birth clip waits for the body.
+        const simId = this.spawnUnitNow(d, sx, sy, s.owner, s.team, 0, s.facing, (id) => this.rts?.beginSummonBirth(id), returns);
         if (simId === null) continue;
         const su = world.units.get(simId);
         if (su && s.factory) su.factory = { ...s.factory }; // …and it starts work on this step
@@ -19989,6 +20028,9 @@ export class MapViewerScene {
         if (su && s.summoned) su.isSummon = true;
         if (su && s.locust) su.locust = true; // a Disease Cloud: on the field, beyond reach (SummonRequest.locust)
         if (su && s.tornado) world.makeTornado(su, sx, sy); // a Tornado's funnel: invulnerable, and in nobody's way (SimUnit.tornado)
+        if (su) world.arrive(su, s.hiddenFor); // its Birth, and whether it is on the field yet
+        if (su && s.pieceOf) world.joinSplitBody(su, s.pieceOf);
+        if (su && s.inferno) s.inferno.bodyId = su.id;
         if (su && s.sourceId) su.summonedBy = s.sourceId; // whose cap it counts under (summonCapMake)
         // …and a swarm's locust is enrolled in it — which may take it straight back off the
         // field, if the swarm ended on the step it was let out (SimWorld.joinSwarm).
@@ -20015,6 +20057,7 @@ export class MapViewerScene {
         if (su && s.invulnerable) {
           su.buffs.push({ kind: "invuln", group: "raised", timeLeft: summonLeft > 0 ? summonLeft : Infinity, total: summonLeft > 0 ? summonLeft : Infinity, sourceId: s.sourceId, value: 0, value2: 0, art: "", fx: [], buffId: "", delay: 0 });
         }
+        if (su && s.markBuff) world.markRaised(su, s.markBuff, summonLeft, s.sourceId ?? 0);
         // Turn the fresh copy into an illusion of its original. The sim owns this: the
         // level has to be applied and the stats rebuilt off it before hp/mana can be set
         // (see initIllusion), which is not something the renderer should be sequencing.
@@ -20022,15 +20065,19 @@ export class MapViewerScene {
         // …and a unit has now SPAWNED a summoned unit (EVENT_(PLAYER_)UNIT_SUMMON). Raised here
         // because this is the first moment the summon has an id to hand a script — after the
         // illusion is set up, so `IsUnitIllusion(GetSummonedUnit())` already answers true.
-        if (su && s.sourceId) world.noteSummon(s.sourceId, simId);
+        // A Locust Swarm's own bodies raise none (tools/abilities-lab A 66: twenty of them, no event).
+        if (su && s.sourceId && !s.swarm) world.noteSummon(s.sourceId, simId);
         // Units Produced counts a summon, and its Unit Score does not (sim/matchStats.ts).
         if (su) world.noteGained(simId, true);
         // …and a hidden ward starts the clock on its fade (Sentry Ward, Stasis Trap).
         if (su && s.cloakAfter !== undefined) world.cloakSummon(su, s.cloakAfter);
         // …and a Mechanical Critter passes for a neutral one with the enemy (SimUnit.critterGuise).
         if (su && s.critterGuise) su.critterGuise = true;
-        // …and a Rune of Rebirth's monster eats no food (SimUnit.foodFree).
-        if (su && s.foodFree) su.foodFree = true;
+        // …and it eats no food (SimUnit.foodFree): a Rune of Rebirth's monster, and every summon on a
+        // clock, whatever its type costs to train. With eight Books of the Dead's skeletons standing
+        // (1 each in `fused`) the 1.30.4 client's bar read 10 where ours read 187 (tools/items-lab G 629),
+        // and an Infernal or a Doom Guard was charged its 6.
+        if (su && (s.foodFree || s.summonLeft > 0)) su.foodFree = true;
         // …and what comes out of a Pocket Factory goes to its rally point (SummonRequest.rallyFrom),
         // ATTACK-moving there: [CmdRally]'s own words are "immediately attack move to the targeted
         // area", and a goblin with twelve seconds to live is nothing else.
@@ -20043,20 +20090,6 @@ export class MapViewerScene {
         if (su && s.hpFrac !== undefined) su.hp = Math.max(1, su.maxHp * s.hpFrac);
       }
     }
-  }
-
-  /**
-   * A summon's body has arrived: materialize it — the Birth clip, and the SPAWN LOCK that clip's
-   * length times (`SimUnit.spawning`). The lock is a fact the sim takes from the MODEL, which
-   * arrives when the browser has fetched it, so a replay carries it as an input (game/replay.ts
-   * `lock`): recorded where it landed, and on playback taken from the file rather than from
-   * whenever the model happens to arrive this time.
-   */
-  private summonBirth(simId: number): void {
-    const rts = this.rts;
-    if (!rts) return;
-    const lock = rts.beginSummonBirth(simId, !this.replayPlayback);
-    if (lock !== null) this.replayRecorder?.push({ k: "lock", unit: simId, secs: lock });
   }
 
   /** Advance the simulation by however much real time has passed since it LAST advanced —
@@ -20153,7 +20186,7 @@ export class MapViewerScene {
     let steps = 0;
     // A HEADLESS match stops at its time limit (setHeadlessLimit) and owes nothing past it.
     if (this.simTick - this.replayTick0 >= this.headlessLimitTick) this.simAccum = 0;
-    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick && !this.bodiesOwed) {
+    while (this.simAccum >= this.simDt && steps < maxSteps && this.simTick - this.replayTick0 < this.headlessLimitTick) {
       // A REPLAY's inputs for this step, from between the frames and the step's start — and a
       // recorded input landing from here on is stamped inside the step (game/replay.ts).
       this.stepStage = "pre";
@@ -20649,21 +20682,6 @@ export class MapViewerScene {
    *  stepping ON it (`advanceSim`), so a limit of 40:00 ends at 40:00 whatever the pace — a watch
    *  loop that polled for it would overrun by however many steps a frame takes at 10 000 %. */
   private headlessLimitTick = Infinity;
-  /**
-   * HEADLESS: summon bodies made on a step and not yet attached. The world does not step again
-   * until there are none (`advanceSim`).
-   *
-   * A summon's SPAWN LOCK is the one fact the sim still takes from a model: the Birth clip's
-   * length, written onto the unit when the body arrives (`summonBirth` →
-   * `RtsController.beginSummonBirth`). On screen the body arrives whenever the browser has
-   * fetched it, so the lock lands on whatever step that was; a replay carries it as an input
-   * (`{k: "lock"}`, docs/replays.md), but two LIVE runs each took it from their own load timing.
-   * That is what parted two Computer+ runs of one seed at 2:52: a Water Elemental locked a few
-   * steps later in one of them (docs/headless-tests.md "Determinism"). A headless match has no
-   * frame to keep, so it simply waits. The lock then always lands between the step that made
-   * the summon and the next one, as it would if models loaded instantly.
-   */
-  private bodiesOwed = 0;
   setHeadlessLimit(seconds: number): void {
     this.headlessLimitTick = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * this.simHz) : Infinity;
   }
@@ -20786,6 +20804,7 @@ export class MapViewerScene {
       mode: this.rts?.networked ? "lan" : "single",
       canvas: `${this.canvas.width}x${this.canvas.height}`,
     });
+    let stepping = false; // the world is being stepped — see `loop`, below
     const frame = (t: number) => {
       const dt = this.last ? t - this.last : 1000 / 60;
       this.last = t;
@@ -20806,7 +20825,9 @@ export class MapViewerScene {
       // A phone's 20 Hz sim draws its bodies BETWEEN the last two steps (RtsController.interpolate).
       const lerp = this.simHz !== SIM_HZ;
       if (this.rts) this.rts.lerpOn = lerp;
+      stepping = true;
       this.advanceSim(t);
+      stepping = false;
       // Sliced (a phone): on a render clock of game time that runs at real speed about one step
       // behind the last FINISHED step — a step ends a frame or two after it was due, unevenly,
       // and the clock is what keeps the glide even across that.
@@ -21031,13 +21052,22 @@ export class MapViewerScene {
         // the CONTROLLER's queues, not the sim's — same events where the sim steps, the
         // payload's events on a frozen client, one renderer path either way (item 9c-fx).
         for (const fx of this.rts!.drainFxEffects()) {
+          if (fx.end) {
+            if (fx.key) this.endFx(fx.key);
+            continue;
+          }
           const t = fx.targetId ? world.units.get(fx.targetId) : null;
           const x = t ? t.x : fx.x;
           const y = t ? t.y : fx.y;
           const z = this.rts!.floorAt(x, y);
+          // The Birth sound of a model the unit already wears (SimSpellEffect.soundOnly).
+          if (fx.soundOnly) {
+            this.sounds?.playModelBirthSound(fx.art, { x, y, z });
+            continue;
+          }
           // …and it FOLLOWS that unit for as long as it plays: `fx.z` is then a local height
           // above the unit's feet rather than above the ground it was cast on (followedFxPos).
-          void this.spawnEffect(fx.art, x, y, z + (fx.z || 0), fx.life ?? 2, fx.anim, t ? fx.targetId : 0, fx.z || 0, fx.attach);
+          void this.spawnEffect(fx.art, x, y, z + (fx.z || 0), fx.life ?? 2, fx.anim, t ? fx.targetId : 0, fx.z || 0, fx.attach, fx.key);
           // A wave field asked for its shard-fall sound (Blizzard): the WAV lives in
           // the effect model's own folder, so resolve it off the art like a cast sound.
           if (fx.sound) this.sounds?.playSpellSound([fx.art], undefined, { x, y, z });
@@ -21171,9 +21201,9 @@ export class MapViewerScene {
           if (t.forPlayer >= 0 && t.forPlayer !== this.localPlayer) continue;
           // A credit is styled by its KIND, off the game's own row for it (CREDIT_TEXT). A
           // crit and a deny are not credits: a crit is red for everyone, and a deny wears the
-          // colour of the player whose unit died — resolved HERE and not in the sim, because
-          // `SetPlayerColor` can move a slot's colour mid-match and the palette is the
-          // client's (the same one the minimap dots and a cinematic's speaker names use).
+          // colour the dead unit's body wore — resolved HERE and not in the sim, because
+          // `SetPlayerColor` can move a slot's colour mid-match, and the Ally Color Mode over
+          // it (`unitColor`: you blue, allies teal, enemies red) is this screen's own setting.
           const credit = t.kind === "crit" || t.kind === "deny" ? undefined : CREDIT_TEXT[t.kind];
           const anchor = textAnchor(t.kind, t.unitId, this.rts!.simView.getUnitFlyHeight(t.unitId) ?? 0);
           this.combatText.spawn({
@@ -21183,7 +21213,7 @@ export class MapViewerScene {
             color:
               credit?.color ??
               (t.colorSlot >= 0
-                ? argbOf(SEAT_COLORS[this.rts!.playerColor(t.colorSlot) % SEAT_COLORS.length])
+                ? argbOf(SEAT_COLORS[this.rts!.unitColor(t.colorSlot) % SEAT_COLORS.length])
                 : CRIT_TEXT_COLOR),
             x: t.x,
             y: t.y,
@@ -21206,7 +21236,15 @@ export class MapViewerScene {
         // birth clip, then flag temporary summons (Water Elemental) so the sim expires them.
         for (const m of world.drainMirrorMissiles()) void this.spawnMirrorMissile(m);
         // --- items on the ground (dropped / creep-dropped) ---
-        for (const it of world.drainItemSpawns()) void this.spawnItemModel(it.id, it.itemId, it.x, it.y);
+        // REMOVALS FIRST: one item may be both within one frame, and it is then lying there. A map
+        // that allows one weapon at a time takes the second straight back out of the belt from
+        // the pickup's own trigger (Founders of the North: `UnitRemoveItemSwapped` under
+        // EVENT_PLAYER_UNIT_PICKUP_ITEM), and `SetItemPosition` lifts and lays in one call. Laid
+        // first, the item kept its old model ("already has one") and the removal then took that
+        // away: an item on the ground with nothing to see. One laid and THEN taken is not on the
+        // ground any more, which spawnItemModel asks.
+        for (const r of world.drainItemRemovals()) this.removeItemModel(r.id, r.died);
+        for (const it of world.drainItemSpawns()) void this.spawnItemModel(it.id, it.itemId);
         // Corpses that were never units — the Graveyard's Create Corpse (world.ts
         // tickGraveyards) — have no death to adopt a model from, so they are bodied here.
         // Read off the corpse map rather than a drain, so a corpse that reaches this machine
@@ -21218,7 +21256,6 @@ export class MapViewerScene {
           void this.spawnCorpseBody(c.id, c.unitId, c.x, c.y, c.facing);
         }
         if (this.corpseBodies.size) for (const id of this.corpseBodies) if (!world.corpses.has(id)) this.corpseBodies.delete(id);
-        for (const r of world.drainItemRemovals()) this.removeItemModel(r.id, r.died);
         // A PowerUp was consumed: play the ability's own effect model on the unit that took
         // it, and sound it. The sound is the model's business first — a tome names no
         // Effectsound at all and carries an SND…AITM event inside AI?mTarget.mdx that
@@ -21523,9 +21560,20 @@ export class MapViewerScene {
       // …and the frame is closed out: every span above is now this frame's split, which is
       // what a spike record carries (src/dev/perfLog.ts).
       perfLog.frame(dt);
-      this.raf = requestAnimationFrame(frame);
     };
-    this.raf = requestAnimationFrame(frame);
+    // The next frame is asked for whether or not this one could be DRAWN. It used to be the frame's
+    // own last line, so one throw anywhere in the picture (0.4.73: a blood puff drawn a moment after
+    // it had left the scene) stopped the match for good behind menus that still answered. The error
+    // still goes out uncaught, to the console and the online report. A throw from inside the
+    // SIM's step (`stepping`) does stop it: running half a step again would be a different match.
+    const loop = (t: number): void => {
+      try {
+        frame(t);
+      } finally {
+        if (!stepping) this.raf = requestAnimationFrame(loop);
+      }
+    };
+    this.raf = requestAnimationFrame(loop);
   }
 
   stop(): void {
@@ -21715,6 +21763,7 @@ export class MapViewerScene {
     this.orderArrows = [];
     for (const e of this.effects) e.inst.detach();
     this.effects = [];
+    this.endedFx.clear();
     this.effectBirthing = [];
     this.effectModels.clear();
     this.lightning?.clear(); // bolts hold unit ids the next match will reuse
@@ -22196,6 +22245,9 @@ export class MapViewerScene {
       this.mapProps.add(a.inst);
       tintInstance(a.inst as unknown as HideableWidget["instance"]);
     }
+    // The cave mouths cut into the cliffs are TERRAIN: their own shader dims them off the fog mask
+    // (`ow3Terrain`, the viewer patch), so all this pass does is keep the sweep below off them.
+    for (const w of map.terrainDoodads) this.mapProps.add(w.instance);
     const units = map.units as unknown as Array<HideableWidget & { row?: unknown }>;
     for (const w of units) {
       this.mapProps.add(w.instance);

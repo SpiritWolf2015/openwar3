@@ -72,6 +72,15 @@ export class TechState {
   /** For an `rtma` unit-swap upgrade (Berserker `Robk`: ohun→otbk), the (withdrawn, enabled)
    *  pair — the unit type it makes UNAVAILABLE and the one it makes AVAILABLE. null if the
    *  upgrade swaps no units. Lets the sim morph existing units when the upgrade completes. */
+  /** The upgrade that turns `from` into `to`, if one does (unitSwapForUpgrade the other way round). */
+  upgradeSwapping(from: string, to: string): string | null {
+    for (const e of this.techAvail.get(to) ?? []) {
+      const swap = e.value === AVAILABLE ? this.unitSwapForUpgrade(e.upgrade) : null;
+      if (swap?.from === from) return e.upgrade;
+    }
+    return null;
+  }
+
   unitSwapForUpgrade(upgradeId: string): { from: string; to: string } | null {
     let from = "";
     let to = "";
@@ -131,6 +140,11 @@ export class TechState {
       if (this.count(player, r.tech) < r.level) return false;
     }
     return true;
+  }
+
+  /** Is `tech` itself one of the prerequisites `id`'s own row names? (`rlev`, sumUpgradeBonuses.) */
+  requires(id: string, tech: string): boolean {
+    return this.tech.requirements(id, 0).some((r) => r.tech === tech);
   }
 
   /** The unmet prerequisites for `id`, as tech ids — what the tooltip must list in red. */

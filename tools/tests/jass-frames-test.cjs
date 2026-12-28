@@ -46,6 +46,21 @@ const check = (name, got, want) => {
 
 const FILES = {
   'BoxedText.toc': 'BoxedText.fdf\r\n\r\n',
+  'Bars.toc': 'Bars.fdf\r\n',
+  // Kobold Kingdom's own shape for a bar: a background layer, the markers over the fill.
+  'Bars.fdf': `
+Frame "SIMPLESTATUSBAR" "WaxBar" {
+    Width 0.19,
+    Height 0.035,
+    BarTexture "fill.blp",
+    Layer "BACKGROUND" {
+        Texture "WaxBarBackground" { File "bg.blp", }
+    }
+    Layer "ARTWORK" {
+        Texture "WaxBarWave" { Width 0.01, Height 0.01, File "wave.blp", Anchor TOPLEFT, 0.1, -0.03, }
+    }
+}
+`,
   'BoxedText.fdf': `
 Frame "BACKDROP" "BoxedTextBackgroundTemplate" {
     DecorateFileNames,
@@ -140,6 +155,9 @@ function HoverKeepsParent takes nothing returns boolean
     return BlzFrameGetParent(hover) == icon
 endfunction
 globals
+    framehandle shopPanel = null
+    framehandle litButton = null
+    framehandle shopPane = null
     string stockHp = ""
     real stockW = 0.
     framehandle row = null
@@ -269,6 +287,45 @@ function HiddenOwnerTip takes nothing returns framehandle
     call BlzFrameSetVisible(b, false)
     return t
 endfunction
+// Two panes in one panel, and the PANEL hidden: Kobold Kingdom's shops.
+function ShopPane takes nothing returns framehandle
+    set shopPanel = BlzCreateFrameByType("BACKDROP", "ShopPanel", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    set shopPane = BlzCreateFrameByType("BACKDROP", "ShopPane", BlzCreateFrameByType("FRAME", "ShopMid", shopPanel, "", 0), "", 0)
+    call BlzFrameSetVisible(shopPanel, false)
+    return shopPane
+endfunction
+function PaneSeen takes nothing returns boolean
+    return BlzFrameIsVisible(shopPane)
+endfunction
+function ShowPanel takes boolean on returns nothing
+    call BlzFrameSetVisible(shopPanel, on)
+endfunction
+function ShowPane takes boolean on returns nothing
+    call BlzFrameSetVisible(shopPane, on)
+endfunction
+function InTip takes nothing returns boolean
+    local framehandle b = BlzCreateFrameByType("BUTTON", "TipOwner", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    local framehandle t = BlzCreateFrameByType("FRAME", "TipBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    local framehandle c = BlzCreateFrameByType("TEXT", "TipText", t, "", 0)
+    call BlzFrameSetTooltip(b, t)
+    call BlzFrameSetVisible(t, false)
+    return BlzFrameIsVisible(c)
+endfunction
+// One button in two states, the way Kobold Kingdom makes them: the lit one is only ever laid over
+// the greyed one, which is hidden while the lit one shows.
+function LitButton takes nothing returns framehandle
+    local framehandle ui = BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0)
+    local framehandle grey = BlzCreateFrameByType("BACKDROP", "Grey", ui, "", 0)
+    local framehandle beside = BlzCreateFrameByType("BACKDROP", "Beside", ui, "", 0)
+    set litButton = BlzCreateFrameByType("BACKDROP", "Lit", ui, "", 0)
+    call BlzFrameSetSize(grey, 0.05, 0.04)
+    call BlzFrameSetAbsPoint(grey, FRAMEPOINT_BOTTOMLEFT, 0.3, 0.2)
+    call BlzFrameSetAllPoints(litButton, grey)
+    call BlzFrameSetSize(beside, 0.02, 0.02)
+    call BlzFrameSetPoint(beside, FRAMEPOINT_LEFT, grey, FRAMEPOINT_RIGHT, 0.01, 0)
+    call BlzFrameSetVisible(grey, false)
+    return grey
+endfunction
 function ReapplySame takes framehandle f returns nothing
     call BlzFrameSetVisible(f, true)
     call BlzFrameSetSize(f, 0.1, 0.03)
@@ -311,6 +368,46 @@ function Loot takes nothing returns nothing
     call BlzFrameSetTooltip(lootIcon, tip)
     call BlzFrameSetVisible(lootBox, false)
     call BlzFrameSetVisible(tip, false)
+endfunction
+globals
+    framehandle wax = null
+    framehandle rim = null
+    framehandle behind = null
+    framehandle skillbar = null
+endglobals
+function Wax takes nothing returns nothing
+    call BlzLoadTOCFile("Bars.toc")
+    set wax = BlzCreateSimpleFrame("WaxBar", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), 0)
+endfunction
+function Burn takes real v returns nothing
+    call BlzFrameSetValue(wax, v)
+endfunction
+function WaxRange takes nothing returns nothing
+    call BlzFrameSetMinMaxValue(wax, 50, 250)
+endfunction
+function WaxSkin takes nothing returns nothing
+    call BlzFrameSetTexture(wax, "other.blp", 0, true)
+endfunction
+// Kobold Kingdom's minimap: found by NAME, hung on a panel of the map's, a picture under and over it.
+function NamedMinimap takes nothing returns nothing
+    local framehandle map = BlzGetFrameByName("MiniMapFrame", 0)
+    call BlzHideOriginFrames(true)
+    set skillbar = BlzCreateFrameByType("FRAME", "SkillBar", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0)
+    set behind = BlzCreateFrameByType("BACKDROP", "", skillbar, "", 0)
+    call BlzFrameSetAllPoints(behind, map)
+    call BlzFrameSetLevel(behind, 0)
+    set rim = BlzCreateFrameByType("BACKDROP", "", skillbar, "", 0)
+    call BlzFrameSetPoint(rim, FRAMEPOINT_TOPLEFT, map, FRAMEPOINT_TOPLEFT, -0.004, 0.004)
+    call BlzFrameSetSize(rim, 0.152, 0.145)
+    call BlzFrameSetLevel(rim, 2)
+    call BlzFrameSetParent(map, skillbar)
+    call BlzFrameSetVisible(map, true)
+endfunction
+function ShowSkillBar takes boolean on returns nothing
+    call BlzFrameSetVisible(skillbar, on)
+endfunction
+function OneMinimap takes nothing returns boolean
+    return BlzGetFrameByName("MiniMapFrame", 0) == BlzGetOriginFrame(ORIGIN_FRAME_MINIMAP, 0)
 endfunction
 function GameEditBox takes nothing returns framehandle
     return BlzCreateFrameByType("EDITBOX", "LtdBox", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "EscMenuEditBoxTemplate", 0)
@@ -389,6 +486,25 @@ call('OnTheWorld');
   check('a frame pinned to the world frame is out of the 4:3 box, and under it', at >= 0 && at < boxAt, true);
   check('…anchored to the whole screen', prop(t.root.children[at], 'SetPoint'), [['CENTER', t.root.name, 'CENTER', 0, 0]]);
   check('…while its sibling stays in the box', find(t.root.children[boxAt], t.names.get(g('choice').h)) !== undefined, true);
+}
+// A hidden frame keeps its place, and what is pinned to it stands there.
+{
+  const grey = call('LitButton').h;
+  const t = buildScriptFrameTree(model, model.lib);
+  const lit = find(t.root, t.names.get(g('litButton').h));
+  const ghost = find(t.root, `__hidden${grey}`);
+  check('the hidden half is not drawn', t.names.has(grey), false);
+  check('…but is in the tree as an empty box of its own size and place',
+    JSON.parse(JSON.stringify([ghost?.type, prop(ghost, 'Width'), prop(ghost, 'Height'), prop(ghost, 'SetPoint')],
+      (_, v) => (typeof v === 'number' ? +v.toFixed(6) : v))), // a JASS real is 32-bit
+    ['FRAME', [[0.05]], [[0.04]], [['BOTTOMLEFT', SCRIPT_UI_43, 'BOTTOMLEFT', 0.3, 0.2]]]);
+  check('…with the lit half laid over it, corner to corner',
+    prop(lit, 'SetPoint').map((p) => [p[0], p[1], p[2]]),
+    [['TOPLEFT', ghost?.name, 'TOPLEFT'], ['BOTTOMRIGHT', ghost?.name, 'BOTTOMRIGHT']]);
+  // …and once it is shown again the anchors are on the frame itself.
+  callArgs('ReapplySame', [{ k: 'handle', h: grey }]);
+  const back = buildScriptFrameTree(model, model.lib);
+  check('shown again, there is no stand-in', find(back.root, `__hidden${grey}`), undefined);
 }
 call('Hides');
 check('BlzHideOriginFrames and ConsoleUIBackdrop reach the screen', JSON.stringify(hides), JSON.stringify([['origin', true], ['backdrop', false], ['origin', false]]));
@@ -534,6 +650,21 @@ check("…and the map's own templates still win their names", model.lib.template
   const tip = call('HiddenOwnerTip').h;
   check('a tooltip whose owner is hidden is not drawn', buildScriptFrameTree(model, model.lib).names.has(tip), false);
 }
+// BlzFrameIsVisible is "is it on the screen", so a hidden panel hides what it holds.
+{
+  const on = { k: 'bool', b: true };
+  const off = { k: 'bool', b: false };
+  call('ShopPane');
+  check('a pane in a hidden panel is not visible, though nobody hid the pane', call('PaneSeen').b, false);
+  callArgs('ShowPanel', [on]);
+  check('…it is the moment the panel is shown', call('PaneSeen').b, true);
+  callArgs('ShowPane', [off]);
+  check('…and its own flag still counts', call('PaneSeen').b, false);
+  callArgs('ShowPane', [on]);
+  callArgs('ShowPanel', [off]);
+  check('…and the panel closed takes it along again', call('PaneSeen').b, false);
+  check("a TOOLTIP above it is the engine's to show and hides nothing here", call('InTip').b, true);
+}
 // The console's own buttons, for a frame laid over one (ui/hud.ts measures where each is).
 {
   call('Loot');
@@ -552,6 +683,50 @@ check("…and the map's own templates still win their names", model.lib.template
   check('a tooltip is drawn whatever the script last said of it, and so is the box in a SIMPLE one', !!box, true);
   const layer = find(t.root, prop(box, 'SetPoint')[0][1]);
   check("a bare SIMPLEFRAME on the game's UI is a layer the size of it", [prop(layer, 'Width')[0], prop(layer, 'Height')[0]], [[0.8], [0.6]]);
+}
+
+console.log('\n--- a bar\'s fill, and a minimap brought back by its name (Kobold Kingdom) ---');
+{
+  const { barFill } = require(join(BUILD, 'compat', 'frames.js'));
+  const real = (n) => ({ k: 'real', n });
+  call('Wax');
+  const bar = model.frames.get(g('wax').h);
+  const tree = () => buildScriptFrameTree(model, model.lib);
+  const t = tree();
+  const node = find(t.root, t.names.get(bar.handleId));
+  const { fill } = t.bars.get(bar.handleId);
+  check('the fill is over the BACKGROUND layer and under the rest', node.children.map((c) => (c.name === fill ? 'fill' : c.name.replace(/__.*/, ''))), ['BACKGROUND', 'fill', 'ARTWORK']);
+  check('…and is the file\'s BarTexture', prop(find(t.root, fill), 'File'), [['fill.blp']]);
+  check('a bar nobody has set is empty', barFill(bar), 0);
+  const shapes = model.revision;
+  model.valueChanged.clear();
+  callArgs('Burn', [real(79)]);
+  check('79 of the default 0 to 100', barFill(bar), 0.79);
+  check('a value is patched in place, never a rebuild', [model.revision === shapes, [...model.valueChanged]], [true, [bar.handleId]]);
+  const told = model.valueRevision;
+  callArgs('Burn', [real(79)]);
+  check('…and the same value again is nothing at all', model.valueRevision, told);
+  callArgs('Burn', [real(400)]);
+  check('past its end it is full', barFill(bar), 1);
+  call('WaxRange');
+  callArgs('Burn', [real(100)]);
+  check('the script\'s own ends', barFill(bar), 0.25);
+  call('WaxSkin');
+  check('BlzFrameSetTexture changes the fill', prop(find(tree().root, fill), 'File'), [['other.blp']]);
+}
+{
+  check('MiniMapFrame is the origin minimap', call('OneMinimap').b, true);
+  call('NamedMinimap');
+  check('the minimap is back, on a panel of the map\'s', stockLayout(model).of('minimap').shown, true);
+  callArgs('ShowSkillBar', [{ k: 'bool', b: false }]);
+  check('…and goes with that panel', stockLayout(model).of('minimap').shown, false);
+  callArgs('ShowSkillBar', [{ k: 'bool', b: true }]);
+  check('…and comes with it', stockLayout(model).of('minimap').shown, true);
+  const t = buildScriptFrameTree(model, model.lib, (name) => (name === 'MiniMapFrame' ? { left: 0.01, right: 0.15, top: 0.146, bottom: 0.007 } : null));
+  const [over, under] = [g('rim'), g('behind')].map((h) => t.names.get(h.h));
+  const anchor = prop(find(t.root, over), 'SetPoint')[0][1];
+  check('a frame pinned to it stands on it', prop(find(t.root, anchor), 'SetPoint')[0].slice(3), [0.01, 0.146]);
+  check('the picture above it is drawn over the console, the one below it is not', [t.overConsole.includes(over), t.overConsole.includes(under)], [true, false]);
 }
 
 console.log(failures ? `\n${failures} failure(s).` : '\nAll frame checks passed.');

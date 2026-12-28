@@ -66,6 +66,7 @@ export interface SpellEvent {
   target: UnitSnapshot | null;
   x: number;
   y: number;
+  untargeted?: boolean; // a spell that takes no target: no unit and no point (GetSpellTargetLoc is null)
   /** GetSpellTargetItem — an item-aimed cast's item (SimWorld.castItemTarget). */
   item?: { id: number; typeId: string; charges: number; x: number; y: number } | null;
   /** GetSpellTargetDestructable — the sim id of the TREE a tree-aimed cast named. */
@@ -561,7 +562,7 @@ export class Interpreter {
       rt,
       call: (name, args) => this.callFunction(name, args),
       fireEvent: (kind, responses, matches) => this.fireEvent(kind, responses, matches),
-      enterRegionsNow: (u) => this.enterRegionsNow(u),
+      enterRegionsNow: (u) => this.enterRegionsNow(u, true),
       flushHeroEvents: () => {
         const events = this.rt.hooks?.drainHeroEvents?.();
         if (events?.length) this.pumpHeroEvents(events as HeroEvent[]);
@@ -611,7 +612,10 @@ export class Interpreter {
   /** Register a program's natives/functions and collect its global declarations
    *  (initialisers run later, in initGlobals, once every unit is loaded). */
   load(prog: JassProgram): void {
-    for (const n of prog.natives) this.rt.nativeReturns.set(n.name, n.returns);
+    for (const n of prog.natives) {
+      this.rt.nativeReturns.set(n.name, n.returns);
+      this.rt.nativeArity.set(n.name, n.params.length);
+    }
     for (const f of prog.functions) this.rt.functions.set(f.name, f);
     this.globalDecls.push(...prog.globals);
   }
@@ -2421,8 +2425,16 @@ export class Interpreter {
    *     after the create, and is filled by the enter trigger's `SetUnitLifePercentBJ(u, 100)`.
    *     Run inside `CreateUnit`, no giant ever grew and every boss walked in 1000 life short.
    *
-   *  Only a registration that has its baseline already (the pump's `regionMembers`) is asked:
-   *  one registered after this unit was made would seed it silently, exactly as the pump does.
+   *  A registration the pump has not measured yet (no `regionMembers`) is asked too when the
+   *  SCRIPT made the unit: the native runs with the registration already standing, so the unit
+   *  came after it whatever the pump knows. That is every unit a map makes in its own
+   *  initialization, before the world has stepped once. Founders of the North (a57) files its
+   *  day merchants, its tavern regulars and its wares' buildings into groups from
+   *  enter-the-map triggers and creates them in `RunInitializationTriggers`: unasked, the
+   *  groups stayed empty, the stalls stood open all night and the Tavern Report pinged nobody.
+   *  The unit is left out of the baseline here; the pump seeds it silently with everybody else.
+   *  For the engine's own newborns (enterNewUnits, which also meets the map's PLACED units on
+   *  the first tick) nothing says which came first, so there the baseline is still required.
    *  The unit's position is written into the pump's own bookkeeping, so the next pump sees it
    *  as standing where it was made (and, if hidden by then, frozen as a member) and does not
    *  fire the crossing a second time. Circles (`unitInRange`) are left to the pump. */
@@ -2462,15 +2474,16 @@ export class Interpreter {
     }
   }
 
-  private enterRegionsNow(u: UnitSnapshot): void {
+  private enterRegionsNow(u: UnitSnapshot, scriptMade = false): void {
     const regs = this.rt.regsFor("enterRegion", "leaveRegion");
     if (!regs.length) return;
     const entered: TriggerReg[] = [];
     for (const reg of regs) {
       const members = this.regionMembers.get(reg);
-      const shape = members && this.regionShape(reg);
-      if (!members || !shape || members.has(u.id) || !inShape(shape, u.x, u.y)) continue;
-      members.add(u.id); // a leave registration counts it a member too, or its first move "left"
+      if (!members && !scriptMade) continue; // no baseline yet, and nothing says which came first
+      const shape = this.regionShape(reg);
+      if (!shape || members?.has(u.id) || !inShape(shape, u.x, u.y)) continue;
+      members?.add(u.id); // a leave registration counts it a member too, or its first move "left"
       if (reg.kind === "enterRegion") entered.push(reg);
     }
     this.regionPos.set(u.id, [u.x, u.y, this.regionGen]);
@@ -2812,8 +2825,8 @@ export class Interpreter {
         ["SpellTargetUnit", target],
         ["SpellTargetItem", aimed && e.item ? this.rt.itemForSim(e.item) : JNULL],
         ["SpellTargetTree", aimed && e.tree ? jInt(e.tree) : JNULL],
-        ["SpellTargetX", jReal(aimed ? e.x : 0)],
-        ["SpellTargetY", jReal(aimed ? e.y : 0)],
+        ["SpellTargetX", aimed && !e.untargeted ? jReal(e.x) : JNULL],
+        ["SpellTargetY", aimed && !e.untargeted ? jReal(e.y) : JNULL],
       ]);
       const phase = SPELL_PHASES.indexOf(e.phase);
       if (phase < 0) continue;
@@ -2931,7 +2944,8 @@ export class Interpreter {
    *  EVENT_(PLAYER_)UNIT_PICKUP_ITEM (49/86), _DROP_ITEM (48/85), _USE_ITEM (50/87) and
    *  _SELL_ITEM (271/288), matched by the manipulating unit's owner (player events) or the
    *  unit itself (unit events). Responses: GetManipulatedItem (also GetSoldItem) +
-   *  GetManipulatingUnit (also GetBuyingUnit, and GetTriggerUnit).
+   *  GetManipulatingUnit (also GetBuyingUnit, and GetTriggerUnit — but on a SALE that one is
+   *  the shop, see below).
    *
    *  The item handle is minted from the event's SNAPSHOT, not from a live lookup: a tome
    *  is consumed the moment it's picked up and a potion's last charge destroys it, so by
@@ -2949,7 +2963,19 @@ export class Interpreter {
       ]);
       // On a sale the SHOP answers GetSellingUnit — which is the only handle Blizzard.j's
       // RemovePurchasedItem has to take the sold item back off the shelf with.
-      if (e.seller) responses.set("SellingUnit", this.rt.unitForSim(e.seller));
+      //
+      // It is GetTriggerUnit too: the event is a unit that "Sells an item (from shop)"
+      // (`UI\WorldEditStrings.txt` WESTRING_PUEVENT_SELLITEM), so the unit it is about is the
+      // seller, as it is for a sold UNIT (pumpSellUnitEvents). Maps are written on it: Founders of
+      // the North's Great Chest ends its sale trigger with `RemoveUnit(GetTriggerUnit())` to take
+      // the emptied chest away, Balanced Hero Survival closes a draft shop with
+      // `ShowUnitHide(GetTriggerUnit())`, and Eternal Strife compares its type against its market
+      // buildings. Answering the buyer removed the player's HERO.
+      if (e.seller) {
+        const shop = this.rt.unitForSim(e.seller);
+        responses.set("SellingUnit", shop);
+        responses.set("TriggerUnit", shop);
+      }
       // Item stacking (1.31, SimWorld.stackOnto). A pickup that was poured whole into an item
       // already carried names it; the stack event names both ends and the old count.
       //

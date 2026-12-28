@@ -50,7 +50,7 @@ import { minimapDotTone, nextAllyColorMode, observerTeamColors, toAllyColorMode,
 import type { RenderBuildJob, RenderUnit } from "./renderUnit";
 import { SnapshotIndex } from "./renderView";
 import type { FogArea, FogModifier } from "./fog";
-import { AllianceTable, AllianceType } from "../sim/alliances";
+import { AllianceTable, AllianceType, SLOTS as ALLIANCE_SLOTS } from "../sim/alliances";
 import type { HeightSampler, FootprintMaxSampler } from "./heightmap";
 import { lookAtBone } from "./lookAt";
 import { modelPickVolumes, pickTier, rayVolume, rebaseVolumes, type CollisionHost, type CollisionShapeNode, type PickVolume } from "../render/modelCollision";
@@ -58,7 +58,7 @@ import { autoArmed, bornSight, type UnitRegistry, type UnitDef } from "../data/u
 import { ArmorType, AttackType, isNeutralSlot, MoveType, neutralSlot, PlayerSlot, playerSeats, PrimaryAttribute } from "../data/enums";
 import { MELEE, dataNum, gameNum, xpToReachLevel } from "../data/gameplayConstants";
 import { type AbilityRegistry, type AbilityDef, type AbilityLevel } from "../data/abilities";
-import { AURA_BUFFS, CHILL_BUFFS } from "../sim/spells";
+import { AURA_BUFFS, CHILL_BUFFS, PHASE_SHIFT_GROUP } from "../sim/spells";
 import { REINCARNATION_BODY, moveDomain } from "../sim/world";
 import { resolveTipRefs } from "../data/tipRefs";
 import { disabledIconPath } from "../data/commandStrings";
@@ -1153,6 +1153,12 @@ export class RtsController {
     // (7.22) — so a script that allies two players actually stops them fighting. Creeps
     // (owner < 0) are excluded by SimWorld.playerAllegiance and keep the team rule.
     this.sim.alliedPlayers = (a, b) => this.alliances.coAllied(a, b);
+    this.sim.sightLentTo = (owner, team) => {
+      for (let p = 0; p < ALLIANCE_SLOTS; p++) {
+        if (p !== owner && this.alliances.sharesVisionWith(owner, p) && this.local.teamOfPlayer(p) === team) return true;
+      }
+      return false;
+    };
     // …and whether one will SHOOT the other is the attacker's own PASSIVE grant, which is a
     // different question with a different answer: the matrix is directed, and a campaign that
     // wants one side to hold its fire writes one direction only. See SimWorld.hostile.
@@ -1433,6 +1439,20 @@ export class RtsController {
     return best;
   }
 
+  /**
+   * The computers of a custom map that no script ever gives an AI. Their units still CAST, and
+   * need no autocast switched on for it: with `StartMeleeAI` never called, a computer's Blood Mage
+   * on 1.30.4 threw Storm Bolts, Silences and Sleeps at whoever came near and kept Frost Armor,
+   * Bloodlust, Inner Fire and Spirit Link on its own (tools/abilities-lab D, F, G). A seat whose
+   * AI comes later in the match loses this one to it (ScriptAi.add).
+   */
+  seatIdleCasters(isComputer: (player: number) => boolean): void {
+    for (const player of this.aiPlayers) {
+      if (!isComputer(player) || this.aiSeatLog.some(([p]) => p === player) || this.warChasers?.has(player)) continue;
+      this.scriptAi?.addCaster(player, true);
+    }
+  }
+
   startMeleeAIFor(player: number, script: string): void {
     // Every seat a script asks for is written down IN ORDER: a saved game (docs/save-games.md)
     // seats the same computers on the same scripts before it writes their brains back over them,
@@ -1440,6 +1460,7 @@ export class RtsController {
     this.aiSeatLog.push([player, script]);
     const seat = this.meleeSeats.get(player) ?? this.unseatedComputer(player);
     if (!this.meleeAi) return;
+    this.scriptAi?.dropCaster(player); // whatever it gets below casts for it (seatIdleCasters)
     if (!seat) {
       // Nothing of its on the map yet, so no town to seat an AI at — but a wave map may well say
       // `StartMeleeAI(p, "")` before it makes its first enemy, and those still cast.
@@ -3180,6 +3201,7 @@ export class RtsController {
     const target = this.ghostTarget(e, u);
     const prev = e.fade ?? target;
     const step = ((1 - INVIS_ALPHA) / GHOST_FADE_TIME) * Math.max(0, dt);
+    if (target === 0) return 0; // out of existence, at once (ghostTarget)
     return target >= prev ? target : Math.max(target, prev - step);
   }
 
@@ -3197,6 +3219,11 @@ export class RtsController {
    * does NOT carry is the wait's LENGTH — hence `Entry.fadeSpan`.
    */
   private ghostTarget(e: Entry, u: RenderUnit): number {
+    // PHASE SHIFTED: not faded but gone. The bar stays up over the sparkle, as in the original.
+    if (u.buffs.some((b) => b.group === PHASE_SHIFT_GROUP)) {
+      e.fadeSpan = 0;
+      return 0;
+    }
     if (u.ethereal || u.invisible) {
       e.fadeSpan = 0;
       return INVIS_ALPHA;
@@ -3479,7 +3506,8 @@ export class RtsController {
     if (!f) return false;
     const def = this.registry.get(f.typeId);
     if (!def) return false;
-    if (this.foodRefusal(f.owner, def.foodUsed) !== "") return false;
+    // (A hero the script took off the food count — SetUnitUseFood — needs no room to come back.)
+    if (!f.keep?.own.foodFree && this.foodRefusal(f.owner, def.foodUsed) !== "") return false;
     if (f.revivingAt) {
       const b = this.sim.units.get(f.revivingAt);
       const queue = b?.building?.queue ?? [];
@@ -6679,12 +6707,6 @@ export class RtsController {
           continue; // don't run the normal animation picker while it rises
         }
       }
-      // A materializing summon holds its birth clip (sim `spawning`) — don't let
-      // the picker override it until it can act.
-      if (u.spawning > 0) {
-        setAnimRate(e, 1);
-        continue;
-      }
       // Hold a cast animation so the throw/slam/spell gesture (or a looped channel)
       // plays out instead of being overwritten by the stand/attack picker. But drop
       // the hold the instant the unit is interrupted — a new order, or it starts
@@ -6706,7 +6728,10 @@ export class RtsController {
         // unit stays IDLE: any order (a cast in place, a harvest, an attack), a fight or a chop
         // ends it as surely as a walk — a unit told to "stand work" and then attacked swings back.
         const scriptLoop = e.castAnimT > SCRIPT_LOOP_HOLD / 2;
-        const leftIdle = scriptLoop && ((u.order !== "idle" && u.order !== "hold") || u.inCombat || u.working);
+        // …and a Birth clip gives way to the first blow or spell: a summon acts from the step it
+        // exists on, its body half out of the ground or not.
+        const leftIdle = (scriptLoop && ((u.order !== "idle" && u.order !== "hold") || u.inCombat || u.working))
+          || (e.curSeq === e.birthSeq && (u.inCombat || u.order === "cast"));
         if (e.castAnimSticky || ((u.order === "cast" || e.castAnimHeld) && !u.moving && !leftIdle)) {
           setAnimRate(e, 1); // a cast gesture plays at its authored rate, unhasted
           if (e.spin) this.tickSpinSound(e, u, dt);
@@ -7714,22 +7739,21 @@ export class RtsController {
     e.castAnimHeld = true; // hold while it stands there; a walk order drops it at once
   }
 
-  /** A summoned/raised unit materializes: play its birth clip and lock it out of
-   *  acting (sim `spawning`) until the clip finishes. No birth clip → acts at once. */
-  beginSummonBirth(simId: number, lock = true): number | null {
+  /** A summoned/raised unit materializes: play its Birth clip, held while it stands there. It is
+   *  only a picture: the unit walks, swings and casts from the step it exists on, and the clip
+   *  gives way when it does (SimUnit.spawning). */
+  beginSummonBirth(simId: number): void {
     const e = this.byId.get(simId);
     const u = this.sim.units.get(simId);
-    if (!e || !u || e.birthSeq < 0) return null;
+    if (!e || !u || e.birthSeq < 0) return;
     const durMs = e.birthEnd - e.birthStart;
-    // The SPAWN LOCK — sim state read off the model. Not written while a replay is watched
-    // (`lock` false): the file says when it landed and how long it was (game/replay.ts).
-    const secs = durMs > 0 ? durMs / 1000 : 1;
-    if (lock) u.spawning = secs;
+    e.castAnimT = durMs > 0 ? durMs / 1000 : 1;
+    e.castAnimSticky = false;
+    e.castAnimHeld = true;
     e.unit.instance.setSequence(e.birthSeq);
     e.unit.instance.setSequenceLoopMode(SequenceLoopMode.ModelDefined);
     e.unit.state = WidgetState.WALK; // keep the picker from auto-standing over the birth clip
     e.curSeq = e.birthSeq;
-    return secs;
   }
 
   /** Left-click a unit selects it. Clicking empty ground does NOT deselect (WC3
@@ -8177,14 +8201,25 @@ export class RtsController {
   armedItem: { slot: number; mode: "usepoint" | "useunit" | "move"; abilityId?: string; area?: number; /** Shift was held at the inventory right-click that armed a "move" (moveInventorySlot) */ queued?: boolean } | null = null;
 
   /** The AoE aim currently armed — the circle's radius and the `targs1` that says who it
-   *  would catch — for a SPELL or an ITEM alike, or null when nothing area-shaped is armed.
+   *  would catch — for a SPELL, an ITEM or ATTACK GROUND alike, or null when nothing
+   *  area-shaped is armed.
    *
    *  One accessor because it answers one question, and every piece of AoE aiming feedback
    *  asks it: the `SpellAreaOfEffect` ground splat, the green tint on the units the cast
    *  would hit, and the green tree highlight. It used to read `armedCast` directly, which
    *  is why an item aimed at an area — a Staff of Negation is "Dispels all magical effects
-   *  in a target area" (`ItemStrings [sneg]`) — armed with none of it. */
-  armedAoe(): { area: number; flags: string[]; ward: boolean } | null {
+   *  in a target area" (`ItemStrings [sneg]`) — armed with none of it.
+   *
+   *  ATTACK GROUND is aimed the same way in the original, though it is an order and has no
+   *  ability row: its area is the WEAPON's, out to the last ring a shell still hurts in
+   *  (SimWorld.groundShellRadius; Warsmash's MeleeUI draws the same ring), and `shell` is the
+   *  gun, whose own burst says who it would catch. */
+  armedAoe(): { area: number; flags: string[]; ward: boolean; shell?: SimUnit } | null {
+    if (this.orderMode === "attackground") {
+      const gun = this.groundGun();
+      const area = gun ? this.sim.groundShellRadius(gun) : 0;
+      return gun && area > 0 ? { area, flags: [], ward: false, shell: gun } : null;
+    }
     const cast = this.armedCast;
     if (cast?.target === "point" && cast.area) return this.aoeOf(this.abilityDefByCode(cast.code), cast.area);
     const item = this.orderMode === "item" ? this.armedItem : null;
@@ -8358,11 +8393,17 @@ export class RtsController {
    *  Tab to the artillery and the button is there; a press still reaches every gun in the
    *  selection (groundAttackAt). */
   selectionCanAttackGround(): boolean {
+    return this.groundGun() !== null;
+  }
+
+  /** The gun the card's Attack Ground speaks for: the first of the focused sub-group that has
+   *  the command. A sub-group is one type, so its rings are everybody's in it. */
+  private groundGun(): SimUnit | null {
     for (const id of this.focusedGroupIds()) {
       const u = this.sim.units.get(id);
-      if (u && !u.ward && !u.building && this.sim.groundWeapon(u)) return true;
+      if (u && !u.ward && !u.building && this.sim.groundWeapon(u)) return u;
     }
-    return false;
+    return null;
   }
 
   /** ATTACK GROUND at a world point for every orderee that has the command
@@ -9336,14 +9377,17 @@ export class RtsController {
     return false;
   }
 
-  /** Say why an attack order nobody took was refused, when the sim has a line for it. Two
-   *  exist: the TOWER's — it cannot walk to what you pointed at, so a target outside its range
-   *  answers "Target is outside range." rather than eating the click — and the INVULNERABLE
-   *  target's, which only a deliberate Attack command hears (`commanded`; see attackRefusal).
+  /** Say why an attack order nobody took was refused, when the sim has a line for it: the
+   *  TOWER's — it cannot walk to what you pointed at, so a target outside its range answers
+   *  "Target is outside range." rather than eating the click — the target's KIND or its Spell
+   *  Immunity against a magic attack (a Phoenix on a Phoenix), and the INVULNERABLE target's,
+   *  which only a deliberate Attack command hears (`commanded`; see attackRefusal). The target
+   *  itself may be in the selection and is not asked: it sat the order out.
    *  Only consulted once the order has already failed for everyone, so a mixed selection that
    *  DID attack never hears it. Returns whether something was said. */
   private refuseAttackTarget(targetId: number, commanded = false): boolean {
     for (const id of this.orderees) {
+      if (id === targetId) continue;
       const err = this.sim.attackRefusal(id, targetId, commanded);
       if (err) {
         this.refuseOrder(err);
@@ -9655,9 +9699,12 @@ export class RtsController {
    *
    *  Through `order()` like Hold, for the same Phase C reason (docs/multiplayer.md).
    *  `issueOrder` does the queue-clearing itself, and exempts stop from the cast-lock guard
-   *  so it keeps its one special power: aborting a wind-up that has started but not fired. */
-  stopSelected(): void {
-    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "stop" }, queued: false });
+   *  so it keeps its one special power: aborting a wind-up that has started but not fired.
+   *
+   *  `queued` (Shift held) does none of that: the Stop goes on the END of the queue, as every
+   *  other shift-order does, and the unit stands down once it has finished what is before it. */
+  stopSelected(queued = false): void {
+    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "stop" }, queued });
   }
 
   /** Hold Position on the selection: each unit plants where it stands and attacks
@@ -9670,9 +9717,11 @@ export class RtsController {
    *  `issueOrder` clears the queue itself, so the only thing lost is the hand-rolled
    *  `clearQueue` — and losing it fixes a bug: it used to drop a channeling unit's queue
    *  for a Hold that `issueHold`'s own castLocked guard then refused ("don't even drop the
-   *  queue for an ignored order", world.ts). */
-  holdSelected(): void {
-    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "hold" }, queued: false });
+   *  queue for an ignored order", world.ts).
+   *
+   *  `queued` (Shift held): planted where its queue leaves it — walk there, THEN hold. */
+  holdSelected(queued = false): void {
+    for (const id of this.orderees) this.execute(this.localPlayer, { c: "order", unitId: id, order: { kind: "hold" }, queued });
   }
 
   /** Order the selected workers to repair a damaged friendly building or mechanical unit —
@@ -10522,10 +10571,11 @@ export class RtsController {
    *  — its valid targets, so the renderer can green-tint their meshes while aiming
    *  (issue #20). Delegates to the sim's own area-effect predicate (targs1), so the
    *  highlight matches who the cast actually hits, friendly fire included. Empty
-   *  unless a point-target spell with an area is armed. */
+   *  unless a point-target spell with an area (or Attack Ground) is armed. */
   aoeTargetIds(wx: number, wy: number): number[] {
     const aoe = this.armedAoe();
     if (!aoe) return [];
+    if (aoe.shell) return this.sim.groundShellTargets(aoe.shell, wx, wy);
     const caster = this.primary !== null ? this.sim.units.get(this.primary) : undefined;
     if (!caster) return [];
     if (aoe.ward) {
@@ -10541,9 +10591,10 @@ export class RtsController {
   /** Positions of the trees an armed AoE would destroy at (wx,wy) — drives the green
    *  tree highlight, mirroring aoeTargetIds for units. Non-empty only for a point AoE
    *  whose targs1 lists `tree` (Flame Strike), so trees light up green exactly when the
-   *  cast would fell them. */
+   *  cast would fell them — or for a shell whose `splashTargs` does. */
   aoeTreePoints(wx: number, wy: number): Array<{ x: number; y: number }> {
     const aoe = this.armedAoe();
+    if (aoe?.shell) return this.sim.groundShellTrees(aoe.shell, wx, wy).map((t) => ({ x: t.x, y: t.y }));
     if (!aoe || !aoe.flags.includes("tree")) return [];
     return this.sim.treesInArea(wx, wy, aoe.area).map((t) => ({ x: t.x, y: t.y }));
   }
@@ -10731,6 +10782,7 @@ export class RtsController {
         return { x: o.x, y: o.y, z: this.heightAt(o.x, o.y) };
       case "hold":
       case "stop":
+      case "useitem":
       case "returnresources":
         return null; // none of these has a destination/target to draw a marker for — the
         // depot a Return Goods walks to is picked at the moment it runs, not at the click

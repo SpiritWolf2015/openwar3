@@ -11,7 +11,8 @@
 //      as a slot id armed nothing on any creep caster (data/units.ts `autoArmed`).
 //   2. `[ACen] Requires=Roen` — the creep copies keep the racial upgrade requirement, and a
 //      neutral player researches nothing, so the trapper's Ensnare was refused at the gate.
-//      A neutral owner meets every requirement (SimWorld.techMeets).
+//      The row says it is not to be asked: `checkDep` 0 (AbilityDef.checkDep, and
+//      sim-neutral-research-test.cjs for the rows that are).
 //   3. Nothing ever pressed a creep's NON-autocast buttons at all: the melee AI casts for its
 //      seats, and Neutral Hostile has none. `src/ai/creeps.ts` is that caster, gated on the camp
 //      being in a fight (SimWorld.creepInFight) — a creep at rest presses nothing.
@@ -28,7 +29,15 @@ const { SimWorld, weaponsFromDef } = require(join(REPO, ".sim-build", "src", "si
 const { PathingGrid } = require(join(REPO, ".sim-build", "src", "sim", "pathing.js"));
 const { loadAbilityRegistry, KNOWN_ABILITIES } = require(join(REPO, ".sim-build", "src", "data", "abilities.js"));
 const { loadUnitRegistry, autoArmed } = require(join(REPO, ".sim-build", "src", "data", "units.js"));
-const { CreepCaster } = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+const creeps = require(join(REPO, ".sim-build", "src", "ai", "creeps.js"));
+/** The creeps' caster pressing at its first chance: these tests ask WHEN and on WHOM a spell may go.
+ *  How long a creep leaves it (CREEP_WAIT) is sim-creep-lab-test.cjs. */
+class CreepCaster extends creeps.CreepCaster {
+  constructor(w, abilities) {
+    super(w, abilities);
+    this.eager = true;
+  }
+}
 const { damageMultiplier, armorDamageReduction } = require(join(REPO, ".sim-build", "src", "data", "gameplayConstants.js"));
 
 const EXTRACT = join(REPO, "Warcraft III", "ExtractedData", "merged");
@@ -141,7 +150,7 @@ console.log("the `auto` column arms a creep's autocast at birth");
   check("a player unit still reads the column as before (the Raider arms nothing)", raider.abilities.some((a) => a.autocastOn), false);
 }
 
-console.log("\na neutral owner meets every requirement");
+console.log("\nthe creep copy of a racial spell asks for no research (`checkDep` 0)");
 {
   const w = world();
   const trapper = creep(w, "nftt", 1000, 1000);
@@ -256,14 +265,13 @@ console.log("\na deliberate cast: the Harpy Queen Cyclones, once the camp is rou
   // Cyclone `[ACcy] Rng1` reaches well past her 500 acquisition: a Footman standing at 650
   // is a legal target and NOT a fight.
   const f = footman(w, 1650, 1000);
-  // (A Cyclone is worn as its own buff id `Bcyc` — the sim files it under the `invuln` kind,
-  // since spinning in the air is what it does to the target.)
+  // (A Cyclone is worn as `Bcy2`, the row's second id — tools/abilities-lab A 138.)
   run(w, caster, 6);
-  check("a Footman outside her aggro range is not Cycloned", buffIdOn(f, "Bcyc"), false);
+  check("a Footman outside her aggro range is not Cycloned", buffIdOn(f, "Bcy2"), false);
   check("…and she has not moved to fight him", queen.order, "idle");
   const f2 = footman(w, 1400, 1000);
   run(w, caster, 8);
-  check("once the camp is in a fight somebody is Cycloned", buffIdOn(f, "Bcyc") || buffIdOn(f2, "Bcyc"), true);
+  check("once the camp is in a fight somebody is Cycloned", buffIdOn(f, "Bcy2") || buffIdOn(f2, "Bcy2"), true);
 }
 
 console.log("\nthe Troll Priest heals a hurt camp-mate out of combat, and nothing else at rest");
@@ -553,8 +561,9 @@ console.log("\nPermanent Immolation: alight from birth, on a unit with no mana")
   const w = world();
   const inf = creep(w, "ninf", 1000, 1000);
   check("the Infernal has no mana pool", inf.maxMana, 0);
-  // `[BNpi] Targetart=` — empty: the Infernal's flames are its own model's, so nothing is worn.
-  check("…and wears no buff art, [BNpi] naming none", inf.buffs.length, 0);
+  // `[BNpi] Targetart=` — empty: the Infernal's flames are its own model's. It answers to the buff
+  // all the same, and so do the ones it burns (tools/abilities-lab C 779).
+  check("…and wears no buff art, [BNpi] naming none", inf.buffs.every((b) => !b.art), true);
   // Disarmed for the measurement: an Infernal that is also SWINGING at these Footmen makes
   // the burn unreadable (it was 45 a second, most of it a fist).
   inf.weapons = [];
@@ -567,7 +576,7 @@ console.log("\nPermanent Immolation: alight from birth, on a unit with no mana")
   w.issueHold(near.id);
   w.issueHold(far.id);
   const b0 = near.hp;
-  run(w, null, 4);
+  run(w, null, 3.9); // four burns: the first is at once
   check("a Footman beside it burns", near.hp < b0, true);
   check("…at DataA's 10 a second", Math.round((b0 - near.hp) / 4), 10);
   check("…and one out of the circle does not", far.hp, far.maxHp);
@@ -688,15 +697,14 @@ console.log("\nInferno: the meteor is in the air for its Impact Delay, and the c
   run(w, null, 0.5);
   check("half a second in, the Footmen are untouched", f.hp === f.maxHp && f2.hp === f2.maxHp, true);
   check("…and so is the forest", w.trees.has(inA.id) && w.trees.has(inB.id), true);
-  check("…and nothing is owed yet", w.drainSummonRequests().length, 0);
   run(w, null, 1);
   check("a second later they are hurt", f.hp < f.maxHp && f2.hp < f2.maxHp, true);
   check("…by DataA's 50", Math.round(f.maxHp - f.hp), 50);
   check("the meteor was the row's own Effectart, InfernalBirth", w.drainSpellEffects().some((e) => /InfernalBirth/i.test(e.art)), true);
   check("…the trees inside Area1 are flattened", !w.trees.has(inA.id) && !w.trees.has(inB.id), true);
   check("…and the one outside it stands", w.trees.has(out.id), true);
-  check("…and stunned (`BNin`)", buffIdOn(f, "BNin") && buffIdOn(f2, "BNin"), true);
-  // `[BNin]` names no Targetart, so the swirl is the engine's own `[BPSE]`'s: whatever stuns a unit,
+  check("…and stunned (the ordinary `BPSE`)", buffIdOn(f, "BPSE") && buffIdOn(f2, "BPSE"), true);
+  // It has the overhead swirl of the engine's own `[BPSE]`: whatever stuns a unit,
   // the unit wears it.
   const swirl = (u) => u.buffs.some((b) => b.kind === "stun" && b.fx.some((x) => /ThunderclapTarget/i.test(x.path) && x.attach.join() === "overhead"));
   check("…with the stun swirl over their heads", swirl(f) && swirl(f2), true);

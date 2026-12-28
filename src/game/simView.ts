@@ -32,7 +32,7 @@ export interface SimView {
 
   techMeets(player: number, id: string): boolean;
   /** `techMeets` for an ability ON a unit — a mercenary's are live whatever its buyer researched. */
-  unitMeets(u: { owner: number; mercenary: boolean }, id: string): boolean;
+  unitMeets(u: Pick<SimUnit, "owner" | "neutralPassive" | "neutralSlot" | "mercenary">, id: string): boolean;
   /** A script's per-unit `BlzUnitDisableAbility` / `BlzUnitHideAbility` on this entry. */
   scriptDisabled(ab: SimAbility): boolean;
   scriptHidden(ab: SimAbility): boolean;
@@ -66,6 +66,7 @@ export interface SimView {
   /** A War Club button on a Giant already swinging a tree (SimWorld.clubInHand) — off the card. */
   clubInHand(u: SimUnit, code: string): boolean;
   barredByDay(u: SimUnit, code: string): boolean;
+  flareBarsShift(u: SimUnit, code: string): boolean;
   learnable(u: SimUnit, abilityId: string): boolean;
   /** Does this hero have any skill to learn at all — a learn page to open, points to show? */
   hasHeroSkills(u: SimUnit): boolean;

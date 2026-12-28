@@ -1,5 +1,5 @@
 import { armorSoundCode, defenseTypeCode, targetedAsCode } from "../data/unitFieldCodes";
-import { isOffField, jassOwnerOf, type SimWorld, type SimMine, type SimUnit, type StoredUnitState, type UnitStat } from "../sim/world";
+import { bodyUnitId, isOffField, jassOwnerOf, type SimWorld, type SimMine, type SimUnit, type StoredUnitState, type UnitStat } from "../sim/world";
 import type { EngineHooks, UnitSnapshot } from "../jass/runtime";
 import { MAIN_HALL_CHAINS } from "../data/races";
 import { AttackType, MoveType } from "../data/enums";
@@ -226,7 +226,9 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
         const dead = sim.deadPools(id); // a dead unit still answers with the pools it died with
         return !dead ? 0 : state === 1 ? dead.maxHp : state === 2 ? dead.mana : state === 3 ? dead.maxMana : 0;
       }
-      return state === 0 ? u.hp : state === 1 ? u.maxHp : state === 2 ? u.mana : state === 3 ? u.maxMana : 0;
+      // (A unit lying down for its reincarnation is DEAD to a script: no life left, and not hidden —
+      // tools/abilities-lab K 1875, C 691.)
+      return state === 0 ? (u.reviveT > 0 ? 0 : u.hp) : state === 1 ? u.maxHp : state === 2 ? u.mana : state === 3 ? u.maxMana : 0;
     },
     // --- unit-mutation effects (7.7 cont.) — a trigger visibly moves/alters a unit ---
     setUnitPosition: (id, x, y, pathed) => sim.setUnitPosition(id, x, y, pathed),
@@ -381,7 +383,12 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     // `ShowUnit` / `IsUnitHidden` — a WORLD flag, not a model one: a hidden unit is off the field
     // for every seat (untargetable, no collision, no minimap dot), and the renderer only follows.
     hideUnit: (id, hidden) => sim.setHidden(id, hidden),
-    isUnitHidden: (id) => sim.units.get(id)?.hidden ?? false,
+    // …and the devoured, the soul in a Soul Gem and whoever is inside something else with it
+    // (tools/items-lab B 276, tools/abilities-lab `Adev`): off the field is hidden, to a script.
+    isUnitHidden: (id) => {
+      const u = sim.units.get(id);
+      return !!u && isOffField(u) && u.reviveT <= 0;
+    },
     // --- items (7.18): a trigger creates/gives/drops/uses an item ---
     // The sim already owns the item system (ground items, hero inventories, charges, powerups,
     // item abilities), so each of these is a one-line bridge into it. A trigger-created item is
@@ -410,7 +417,7 @@ export function simHooks(sim: SimWorld, teamOf: (player: number) => number): Par
     unitDropItemPoint: (unitId, itemId, x, y) => sim.unitDropItemPoint(unitId, itemId, x, y),
     unitDropItemSlot: (unitId, itemId, slot) => sim.unitDropItemSlot(unitId, itemId, slot),
     unitDropItemTarget: (unitId, itemId, targetId) => sim.unitDropItemTarget(unitId, itemId, targetId),
-    unitUseItem: (unitId, itemId, targetId, x, y) => sim.unitUseItem(unitId, itemId, targetId, x, y),
+    unitUseItem: (unitId, itemId, targetId, x, y, aim) => sim.unitUseItem(unitId, itemId, targetId, x, y, aim),
     unitInventorySize: (unitId) => sim.inventorySizeOf(unitId),
     unitItemInSlot: (unitId, slot) => sim.itemInSlot(unitId, slot),
     enumItems: () =>
@@ -692,7 +699,7 @@ export function corpseSnapshots(sim: Pick<SimWorld, "deadUnits">): UnitSnapshot[
   const snap: UnitSnapshot[] = [];
   for (const { corpse: c, x, y, held } of sim.deadUnits()) {
     const owner = c.scriptOwner ?? jassOwnerOf({ owner: c.owner, neutralPassive: false });
-    snap.push({ id: c.deadId, typeId: c.unitId, owner, x, y, facing: c.facing, locust: c.locust, hidden: held });
+    snap.push({ id: bodyUnitId(c), typeId: c.unitId, owner, x, y, facing: c.facing, locust: c.locust, hidden: held });
   }
   return snap;
 }
@@ -936,7 +943,7 @@ export function rosterHooks(
     },
     /** IsUnitType (7.16) — answer a unittype classification from the sim unit's flags. `t` is the
      *  common.j ConvertUnitType index. The classifications we hold no data for (ATTACKS_FLYING,
-     *  ATTACKS_GROUND, PLAGUED, SNARED, POISONED) read false rather than guess. Melee/ranged come from the
+     *  ATTACKS_GROUND, PLAGUED, POISONED) read false rather than guess. Melee/ranged come from the
      *  weapon's `ranged` flag (UnitWeapons weapType: a missile weapon = a ranged attacker). */
     isUnitType: (id, t, typeId) => {
       // A gold mine is a live Neutral Passive STRUCTURE, and it matters: MeleeClearExcessUnit
@@ -950,14 +957,16 @@ export function rosterHooks(
       if (own !== undefined) return own;
       const cls = registry.get(u.typeId)?.classification;
       switch (t) {
-        case 0: return u.isHero;
-        case 1: return u.hp <= 0;
+        // An illusion of a hero is no hero to a script: Mirror Image and the Wand of Illusion alike,
+        // 34 images of a Blademaster asked (tools/abilities-lab H 1766, tools/items-lab).
+        case 0: return u.isHero && !u.isIllusion;
+        case 1: return u.hp <= 0 || u.reviveT > 0;
         case 2: return !!u.building;
         case 3: return u.flying;
         case 4: return !u.flying && !u.building && !u.amphibious; // see walksGround
         case 7: return !!u.weapon && !u.weapon.ranged;
         case 8: return !!u.weapon && u.weapon.ranged;
-        case 10: return u.isSummon;
+        case 10: return u.isSummon && !u.isIllusion; // a Wand of Illusion's copy is no summon (tools/items-lab)
         case 11: return u.stunned;
         case 14: return u.race === "undead";
         case 15: return u.mechanical;
@@ -974,10 +983,15 @@ export function rosterHooks(
         // Immunity (`Amim`) or the Anti-magic Potion. Map spell filters ask these constantly —
         // `not IsUnitType(t, UNIT_TYPE_MAGIC_IMMUNE)` is the standard "may this spell touch it".
         case 22: return u.hexed;
-        case 23: return u.asleep;
+        case 13: return u.buffs.some((b) => b.kind === "root" || ((b.hold ?? 0) > b.total - b.timeLeft)); // SNARED: held by a net, a web or roots (tools/items-lab E 469, 472, 571)
+        case 23: return u.asleep || u.magicSleep; // a creep's night and the Dreadlord's Sleep alike (tools/items-lab E 474)
         case 24: return u.resistant;
         case 25: return u.ethereal;
-        case 26: return u.magicImmune;
+        // Divine Shield (and the Potion of Divinity), a Town Portal's wait and the Staff of
+        // Sanctuary's rest answer yes as well (tools/items-lab B 219, 311, I 1000; abilities-lab A 19).
+        case 26:
+          return u.magicImmune || u.buffs.some((b) => (b.kind === "invuln" && b.buffId === "BHds") || b.group === "ANsa" || b.group === "voodoo")
+            || (u.portalLeft > 0 && !sim.isStaffCaster(id));
         default: return false;
       }
     },

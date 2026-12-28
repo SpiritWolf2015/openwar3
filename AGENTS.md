@@ -264,8 +264,8 @@ with `data: true` if they read `Warcraft III/`; `node tools/test-plan-test.mjs` 
   dev build's `DUMP` section name the unit that parted). Two rules keep it exact and both were
   found by it: the world does not STEP until the loading screen lifts (held from the moment `loadMap` makes it), and
   NOTHING in the sim may come into existence when a MODEL arrives — a foundation, a summon, a mine
-  is made on its step (`spawnUnitNow`) and its body streams in behind; a fact the sim still takes
-  from a model (a summon's spawn lock) is carried in the file as an input. A map's own `.ai` script
+  is made on its step (`spawnUnitNow`) and its body streams in behind, and no fact of the sim's
+  comes off a model (a summon acts from the step it exists on). A map's own `.ai` script
   is part of the map and RUNS on playback. A seek BACK loads the nearest KEYFRAME the replay took
 of itself (a saved game every thirty game seconds, `src/game/replayKeyframes.ts`) and races
 the rest — taken only at a step's END and never with a path search in flight, or the keyframe
@@ -332,12 +332,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   round-by-match grid or left empty for a random one), Computer+ by default, at a Sim Speed, and writes each one's replay, match log, per-blow
   `.combat.log` and script report into a folder the user picks; `--headless-batch batch.json
   --out dir` is the same with no window (exit 0/1/2). The runner is plain Node and tested without
-  Electron. Same-seed runs with computer players are identical and replay clean, because of three
+  Electron. Same-seed runs with computer players are identical and replay clean, because of two
   rules that hold everywhere: the world is HELD from the moment `loadMap` makes it (a frame in
   the setup gap used to step it once, so step zero and every acquire scan's phase came out one
-  step late); the unit table is sorted by id when the hold lifts (`sortUnitsById`); and a
-  headless world waits for a summon's body before it steps again (`bodiesOwed`), because the
-  spawn lock is still read off the model. 64-bit only, about 1.4 GB per match.
+  step late), and the unit table is sorted by id when the hold lifts (`sortUnitsById`). 64-bit only, about 1.4 GB per match.
 - **Direct links:** read [`docs/multiplayer.md`](docs/multiplayer.md) "Direct links (WebRTC)"
   before touching [`src/net/directLink.ts`](src/net/directLink.ts) or `matchLinkFrom`. In a match
   each client opens ONE ordered, reliable `RTCDataChannel` to the host and the relay is left
@@ -729,6 +727,13 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   doors and not only the drop button: dropping it, handing it over, selling it, and a NON-hero
   carrier dying with it. It is a per-ITEM flag (`SetItemDroppable`, keyed on the entity id) laid
   over the type's own `droppable` column, which exactly one stock item — `soul` — has clear.
+  To settle what an item does, MEASURE it: [`tools/items-lab/`](tools/items-lab/README.md) builds a
+  map that plays every item on the original client and in ours and compares the two; its "What it
+  showed" is the list of rules read there (the Amulet of Spell Shield is a clock on the HERO, the
+  LOWEST orb slot wins, a pouring potion ends at any attack but only at a spell of 20 or more).
+  An ABILITY has the same: [`tools/abilities-lab/`](tools/abilities-lab/README.md), 2039 scenes on the
+  engine both share ([`tools/scene-lab/`](tools/scene-lab/README.md)). Read its "What it showed" before
+  changing a cast's order of events, whom a spell takes, what ends a channel or what a summon is.
 - **Who an ability may be aimed at** has ONE door: `SimWorld.targetError`. It reads the row's
   `targs1` (`src/sim/targeting.ts`: kind + allegiance) and then
   [`TARGET_RULES`](src/sim/targetRules.ts) — the rules no flag list can state (a mana pool, an
@@ -771,8 +776,9 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   off the ABILITY row's own `Missilearc` — and for a client's display copy). The
   burst's `splashTargs` is also its ALLEGIANCE, and the siege rows name none, so a shell hits the
   thrower's own army ("Mortar Teams will damage your own units", Liquipedia); what it kills
-  SPLATTERS (no corpse). `minRange` is a dead zone the unit STANDS in, never a retreat, and only a
-  ranged slot has one. Attack Ground (`attackground`, [CmdAttackGround] 3,1/G) fires at a spot
+  SPLATTERS (no corpse). `minRange` is a dead zone, never a retreat: ORDERED at a target inside it,
+  a gun walks AT it, shells whoever else it can hit on the way, and lets the order go where the
+  ground ends; only a ranged slot has one. Attack Ground (`attackground`, [CmdAttackGround] 3,1/G) fires at a spot
   until the order is replaced.
 - **Campaigns:** read [`docs/campaigns.md`](docs/campaigns.md) before touching the campaign screen, its data, or the
   chapter-start path. The whole campaign is ONE text file (`UI\CampaignStrings_exp.txt`) that documents itself, and
@@ -1140,7 +1146,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   and the circle is the item's own `Area1`, never `LOOK`; with one clause beside it for the
   HERO alone (`selfRegenWorthIt`, the pouring kind only), since a hurt hero beside a whole army
   fails all three. A CLARITY POTION IS NOT A POTION OF MANA and they are two rungs: `AIrg` pours,
-  so it is drunk only with nothing hostile in sight (any damage strips `ITEM_REGEN_GROUP`) and
+  so it is drunk only with nothing hostile in sight (any attack, or a spell of 20 or more, strips `ITEM_REGEN_GROUP`) and
   EAGERLY — `MANA_TOPUP` 75 %, with `manaRoom` so the pour is not wasted — while `AIma` restores
   at the press and asks nothing about the fight at all. One rung for both meant the eager one was
   gated on the exact state that throws it away. The trap beside all this is the one that
@@ -1427,7 +1433,7 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   { title, items })`, never draw or restyle another. Its look (the glue pulldown's blue list) is the
   developer's pick. A row that cannot work on this platform is LEFT OUT, and a Delete asks first on
   `showGlueDialog({ buttons: "yesno", dimmed: true })` — the dark backdrop our own modals stand on.
-  On an FDF list it is `ListControl.onContext`. Maps and replays have one (Open file location,
+  On an FDF list it is `ListControl.onContext`. Maps, replays and saved games have one (Open file location,
   Delete); the page only names a file, and the shell (`mapOnDisk`, `electron/install.mjs`) decides
   whether it may be touched.
 - **Download Maps:** read the headers of [`src/ui/mapSites.ts`](src/ui/mapSites.ts) and
@@ -1468,7 +1474,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   whole camp while a planted one is run past (`uprootedAncient`, "AoW creeping", issue #480). A creep casts only while its
   camp is fighting — Heal excepted. Three wiring traps cost every creep ability at once:
   map-placed creeps must be seeded WITH their card (`trySeed`), the `auto` column names the BASE
-  CODE on a creep (`autoArmed`), and a neutral owner meets every `Requires` (`techMeets`). A
+  CODE on a creep (`autoArmed`), and a creep copy's `Requires` is not asked (`checkDep` 0,
+  `AbilityDef.checkDep`; a racial row has 1 and is asked of a neutral unit too, `unitMeets`). A
   creep row with a code of ITS OWN twinning something we have is the standing bug in this area
   (`ACtb` Hurl Boulder = Storm Bolt, `ACtc` Slam = Thunder Clap, `ACdv` Devour, `ACrn`
   Reincarnation, `ANin` Inferno) — the effect exists and the id never reaches it. Also there:
@@ -1490,6 +1497,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   creep that pulled the camp stopped. A creep's meld takes its Hold with it however the meld
   ends (`breakInvisibility`) — a Hold that outlived one at dawn froze the Nightcrawler at its
   post for the rest of the game.
+  To settle what a creep casts, MEASURE it: [`tools/creep-lab/`](tools/creep-lab/README.md) builds a
+  map that runs on the original client and logs every cast.
 - **Score screen:** read [`docs/score-screen.md`](docs/score-screen.md) before touching
   [`src/sim/matchStats.ts`](src/sim/matchStats.ts), [`src/ui/scoreScreen.ts`](src/ui/scoreScreen.ts)
   or `MapViewerScene.leave`. EVERY quit shows it, mid-match too (the stats so far) — except a

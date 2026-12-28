@@ -72,6 +72,8 @@ const CHUNK = [
   '  return (p0 == p0b) and (p0 ~= p1) and (seen[p0b] == "zero") and (type(p0) == "userdata")',
   'end',
   '',
+  // Fewer arguments than the native declares: Kobold Kingdom's `SetHeroLevel(self.unit, lvl)`.
+  'function shortCall() SetHeroLevel(nil, 5) SetCameraField(CAMERA_FIELD_ZOFFSET, 3.0) return GetRandomInt(4) end',
   'function bjcall() return StringLength("abcd") + StringLength("xy") end',
   'function nums() return I2S(7 // 2) .. "/" .. R2S(7 / 2) end',
   'function readsGlobal() return bj_MAX_PLAYERS end',
@@ -96,7 +98,11 @@ const CHUNK = [
   'function rollLua() SetRandomSeed(42) return rolls(math.random(1, 100), math.random(7), math.random()) end',
   'function rollJass() SetRandomSeed(42) return rolls(GetRandomInt(1, 100), GetRandomInt(1, 7), GetRandomReal(0, 1)) end',
   'function reseedLua() math.randomseed(42) return GetRandomInt(1, 1000000) end',
-  'function emptyInterval() return (pcall(math.random, 5, 1)) end',
+  'function threeBounds() return (pcall(math.random, 1, 2, 3)) end',
+  'function reversedLua() SetRandomSeed(42) local lo, hi = 99, 0 for _ = 1, 400 do local n = math.random(5, 1) lo = math.min(lo, n) hi = math.max(hi, n) end return lo .. ".." .. hi end',
+  'function reversedJass() SetRandomSeed(42) local lo, hi = 99, 0 for _ = 1, 400 do local n = GetRandomInt(5, 1) lo = math.min(lo, n) hi = math.max(hi, n) end return lo .. ".." .. hi end',
+  'function reversedReal() SetRandomSeed(42) local lo, hi = 99, 0 for _ = 1, 400 do local n = GetRandomReal(1, -8) lo = math.min(lo, n) hi = math.max(hi, n) end return lo >= 1 and lo < 1.5 and hi < 10 and hi > 9.5 end',
+  'function slip() local n = math.random(0-360) return n >= 1 and n <= 362 end',
   'function rollFraction() local n = math.random(1.9, 1.2) return n .. "|" .. math.type(n) end',
   'function rollIsInteger() return math.type(math.random(3, 3)) end',
   // No NaN or inf reaches the engine (fact 4).
@@ -200,7 +206,12 @@ check('math.random rolls what GetRandomInt rolls after SetRandomSeed', call('rol
   call('SetRandomSeed', [{ k: 'int', n: 42 }]);
   check('math.randomseed re-seeds the game\'s stream', fromLua, call('GetRandomInt', [{ k: 'int', n: 1 }, { k: 'int', n: 1000000 }]).n);
 }
-check('an empty interval is still Lua\'s error', call('emptyInterval').b, false);
+check('a third bound is Lua\'s error', call('threeBounds').b, false);
+// Measured on the real client (jassdoc issue 151): low .. low + |low - high|.
+check('GetRandomInt(5, 1) rolls 5 to 9', call('reversedJass').s, '5..9');
+check('…and so does math.random(5, 1)', call('reversedLua').s, '5..9');
+check('GetRandomReal(1, -8) rolls 1 to 10', call('reversedReal').b, true);
+check('Kobold Kingdom\'s math.random(0-360) is a roll', call('slip').b, true);
 // Kobold Kingdom v2.0's `math.random(scale*100, scale*110)` with a scale of 0.85: up to 93.5.
 check('math.random cuts a fractional bound to an integer', call('rollFraction').s, '1|integer');
 check('math.random(m, n) is an integer', call('rollIsInteger').s, 'integer');
@@ -215,6 +226,18 @@ check('…while integers stay 32-bit integers', call('intsStayInts').s, 'integer
 check('a Lua float reaches the engine as the same single', call('realToEngine').s, '0.300|true');
 // Fact 14: outside an event the id is a HANDLE with id 0 in Reforged's Lua, not nil.
 check('GetTriggerEventId outside an event is a handle with id 0', call('eventIdOutside').b, true);
+
+// A native called with its last arguments left out reads them as nil, and does not throw.
+{
+  const heard = [];
+  const real = interp.rt.natives.get('SetHeroLevel');
+  interp.rt.natives.set('SetHeroLevel', (c, a) => { heard.push(a.map((v) => v && v.k).join(',')); return real(c, a); });
+  const before = notes.length;
+  call('shortCall');
+  interp.rt.natives.set('SetHeroLevel', real);
+  check('a short native call is filled up to what it declares', heard.join('|'), 'null,int,null');
+  check('and none of them threw', notes.slice(before).filter((n) => /threw/.test(n)).join(' / ') || 'none', 'none');
+}
 
 console.log('\n--- config() ---');
 interp.run('config', []);
@@ -451,6 +474,13 @@ console.log('\na Lua map\'s panels, on the other players\' screens');
     const got = play(`function go() BlzLoadTOCFile("a.toc") BlzFrameSetText(BlzCreateFrame("Centre", nil, 0, 0), "starts in 8") end
       function tick() BlzFrameSetText(BlzGetFrameByName("Centre", 0), "starts in 7") end`, ['go', 'tick']);
     check('a template of the map\'s own, read out of its own copy', [got.there, got.model.sources[0]?.id, !!got.model.lib.resolveRoot('Centre')].join(), 'starts in 7,a.fdf,true');
+  }
+  {
+    const got = play(`local bar
+      function go() bar = BlzCreateFrameByType("SIMPLESTATUSBAR", "hp", BlzGetOriginFrame(ORIGIN_FRAME_GAME_UI, 0), "", 0) BlzFrameSetTexture(bar, "a.blp", 0, true) end
+      function hit() BlzFrameSetValue(bar, 40) end`, ['go', 'hit']);
+    const bar = [...got.model.frames.values()].find((f) => f.name === 'hp');
+    check('a bar\'s value, moved in place there too', [bar.value, got.model.valueChanged.has(bar.handleId)].join(), '40,true');
   }
   // Each of these shows player 0, the host, a panel of their own.
   const PRIVATE = {

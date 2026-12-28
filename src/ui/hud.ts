@@ -150,6 +150,7 @@ export interface CommandButton {
    *  one button in WC3 that answers to both buttons: left casts it now, right flips whether
    *  the unit casts it by itself (issue #106). Absent on everything else. */
   altId?: string;
+  cooldown?: number; // how long the ability goes down for, seconds (0/undefined = none) — the tooltip's corner
   cooldownLeft?: number; // seconds remaining on the ability's cooldown (0/undefined = ready)
   cooldownFrac?: number; // remaining fraction 0..1 (drives the radial sweep)
   count?: number; // corner badge (0/undefined = none) — e.g. a hero's unspent skill points
@@ -512,8 +513,9 @@ export interface HudDriver {
    *  page). The gamepad's selector starts over when it turns (issue #162). */
   cardPage(): string;
   /** Run a command-card button by id. `clicked`: the card already played the button's click
-   *  at the PRESS (`commandClick`), so the release must not play it a second time. */
-  runCommand(id: string, clicked?: boolean): void;
+   *  at the PRESS (`commandClick`), so the release must not play it a second time. `queued`:
+   *  Shift was held — Stop and Hold Position go behind the units' orders instead of replacing them. */
+  runCommand(id: string, clicked?: boolean, queued?: boolean): void;
   /** The command card's button click — UISounds.slk `InterfaceClick`, Sound\Interface\MouseClick1.wav —
    *  played the moment a mouse button goes DOWN on a command button, whatever the button is
    *  (save a `silent` one). */
@@ -1383,6 +1385,10 @@ function sliceTooltipBorder(strip: HTMLCanvasElement): string | null {
   tile(7, BORDER_TILE * 2, BORDER_TILE * 2);
   return out.toDataURL();
 }
+
+/** An ability's whole cooldown as its tooltip prints it: "8s", "7.9s", "180s". One decimal at
+ *  most, and only when it says something, since a map's percentage off a cooldown is rarely whole. */
+const cooldownText = (s: number): string => `${Math.max(0.1, Math.round(s * 10) / 10)}s`;
 
 /** The number on a cooldown sweep — an ability's, an item's, or a shop ware's restock. WC3
  *  counts them all down in WHOLE seconds, and rounds UP, so a fresh 20s cooldown reads "20"
@@ -2480,7 +2486,7 @@ export class GameHud {
       const slot = gridCommandSlot(e.code);
       if (slot < 0) return;
       const c = this.driver.commandCard().find((b) => b.row * 4 + b.col === slot && !b.disabled && !b.passive);
-      if (c) this.pressCard(c);
+      if (c) this.pressCard(c, e.shiftKey);
       return;
     }
     // Trigger the command whose hotkey matches the pressed key. A passive isn't a
@@ -2489,12 +2495,12 @@ export class GameHud {
     // either). One you merely can't afford DOES answer its key — and gets told why.
     const key = e.key.toUpperCase();
     const cmd = this.driver.commandCard().find((c) => c.hotkey === key && !c.disabled && !c.passive);
-    if (cmd) this.pressCard(cmd);
+    if (cmd) this.pressCard(cmd, e.shiftKey);
   };
 
   /** Run a card button off its hotkey. */
-  private pressCard(c: CommandButton): void {
-    this.driver.runCommand(c.id);
+  private pressCard(c: CommandButton, queued: boolean): void {
+    this.driver.runCommand(c.id, false, queued);
   }
 
   /** Reflect the armed order state on the body (crosshair cursor). */
@@ -4463,9 +4469,10 @@ export class GameHud {
     return card;
   }
 
-  /** Where a command or inventory button is on screen, by the name a map's script finds it under
-   *  (`CommandButton_3`, compat/stockFrames.ts), for the frames a map pins to one. */
-  consoleButton(name: string): DOMRect | null {
+  /** Where the minimap, or a command or inventory button, is on screen, by the name a map's script
+   *  finds it under (`CommandButton_3`, compat/stockFrames.ts), for the frames a map pins to one. */
+  consolePiece(name: string): DOMRect | null {
+    if (name === "MiniMapFrame" || name === "Minimap") return this.consoleParts?.minimap.getBoundingClientRect() ?? null;
     const m = /^(Command|Inventory)Button_(\d+)$/.exec(name);
     const el = m && (m[1] === "Command" ? this.cmdSlots : this.invSlots)[Number(m[2])];
     return el ? el.getBoundingClientRect() : null;
@@ -4578,7 +4585,7 @@ export class GameHud {
       const inert = c.passive || c.disabled;
       onPress(
         btn,
-        inert ? null : () => this.driver.runCommand(c.id, true),
+        inert ? null : (e) => this.driver.runCommand(c.id, true, e.shiftKey),
         inert || !c.altId ? null : () => this.driver.runCommand(c.altId!, true),
         // A button clicks the moment it is pressed — a passive and a greyed one included, which
         // take no order but are still a button the player pressed (the developer's rule), save a
@@ -4838,7 +4845,9 @@ export class GameHud {
       this.costItem("supply", c.food, r.foodMax - r.foodUsed) +
       this.costItem("mana", c.mana ?? 0, sel?.mana ?? 0);
     const cost = costs ? `<div class="hud-tooltip-cost">${costs}</div>` : "";
-    this.setTooltip(`<div class="hud-tooltip-title">${title}</div>${cost}<div class="hud-tooltip-desc">${words.body}</div>`);
+    // The ability's cooldown, small in the top right corner. OURS: the original prints none.
+    const cd = c.cooldown ? `<div class="hud-tooltip-cd">${cooldownText(c.cooldown)}<i></i></div>` : "";
+    this.setTooltip(`${cd}<div class="hud-tooltip-title">${title}</div>${cost}<div class="hud-tooltip-desc">${words.body}</div>`);
   }
   /** The last button's tooltip words, as markup — see showTooltip. */
   private tipWords: {

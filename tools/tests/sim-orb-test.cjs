@@ -131,14 +131,14 @@ console.log("\nonly one orb effect rides a blow, and the ladder says which");
   check("Mask of Death outranks an orb in a later slot", w.resolveOrb(hero, foe).def.id, "AIva");
 }
 {
-  // Two ordinary orbs: the LATER inventory slot wins (r/warcraft3, "Do two orbs cancel each
-  // other's effect?" — slots 1 and 2 held, and the slot-2 orb is the one that fires).
+  // Two ordinary orbs: the FIRST inventory slot wins, and not the older of the two — an orb dropped
+  // and taken back into slot 1 is the one that fires (the 1.30.4 client, tools/items-lab H and L).
   const w = world();
   const hero = unit(w, { isHero: true, inventory: bag([[0, "ofro"], [1, "ofir"]]) });
   const foe = unit(w, { owner: 1, team: 1 });
-  check("between two orbs the later slot wins", w.resolveOrb(hero, foe).def.id, "AIfb");
+  check("between two orbs the first slot wins", w.resolveOrb(hero, foe).def.id, "AIob");
   const hero2 = unit(w, { isHero: true, inventory: bag([[0, "ofir"], [4, "ofro"]]) });
-  check("…whichever pair it is", w.resolveOrb(hero2, foe).def.id, "AIob");
+  check("…whichever pair it is", w.resolveOrb(hero2, foe).def.id, "AIfb");
 }
 {
   // "Items have a higher priority than passive abilities": a Dryad handed an orb loses her
@@ -486,7 +486,7 @@ console.log("\nOrb of Annihilation splashes in three bands (issue #366)");
 console.log("\na poison's buff is read off the ATTACKER's level, not level 1's");
 {
   // Test of Balance v1.24's Envenomed Spears: level 1's BuffID emptied by the map, levels 2+
-  // still the stock `Bpoi,Bpsd`. A level-3 spear must lay `Bpoi`, or the Status line is bare.
+  // still the stock `Bpoi,Bpsd`. A level-3 spear must lay its row, or the Status line is bare.
   const w = world();
   const Aven = { ...abil("A0HH", "Aven", {}), levels: 3, levelData: [
     lvl({ duration: 15, heroDuration: 5, data: [15, 0, 0, 1], buffs: [] }),
@@ -497,7 +497,10 @@ console.log("\na poison's buff is read off the ATTACKER's level, not level 1's")
   const foe = unit(w, { owner: 1, team: 1 });
   w.runOrbPart(att, foe, { def: Aven, rank: 3, lvl: Aven.levelData[2] }, 10);
   const dot = foe.buffs.find((b) => b.kind === "dot");
-  check("the poison wears its rank's buff row", [dot && dot.buffId, dot && dot.value], ["Bpoi", 25]);
+  check("a sword's poison wears its rank's SECOND row, `Bpsd` (tools/items-lab E 534)", [dot && dot.buffId, dot && dot.value], ["Bpsd", 25]);
+  const shot = unit(w, { owner: 1, team: 1 });
+  w.runOrbPart(att, shot, { def: Aven, rank: 3, lvl: Aven.levelData[2] }, 10, undefined, true);
+  check("…and a missile's the first, `Bpoi`", shot.buffs.find((b) => b.kind === "dot")?.buffId, "Bpoi");
 
   // …and at the blanked level itself it borrows the row the other levels name.
   const first = unit(w, { owner: 1, team: 1 });

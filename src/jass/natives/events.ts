@@ -385,6 +385,8 @@ export function registerEventNatives(rt: Runtime): void {
   def(rt, "GetSpellTargetLoc", (c) => {
     const x = resp(c, "SpellTargetX");
     const y = resp(c, "SpellTargetY");
+    // A spell cast at nothing has no target point: null on the 1.30.4 client (tools/abilities-lab).
+    if (x.k !== "real" || y.k !== "real") return JNULL;
     const l = { handleId: 0, x: x.k === "real" ? x.n : 0, y: y.k === "real" ? y.n : 0 };
     l.handleId = c.rt.handles.alloc(l);
     return jHandle(l.handleId, "location");
@@ -410,10 +412,10 @@ export function registerEventNatives(rt: Runtime): void {
   // Item responses (EVENT_(PLAYER_)UNIT_PICKUP/DROP/USE/SELL_ITEM — 7.18). One pair
   // covers all four: the item that moved (GetManipulatedItem) and the unit that moved it
   // (GetManipulatingUnit — also GetTriggerUnit). A SALE additionally names the shop
-  // (GetSellingUnit) and the buyer (GetBuyingUnit = the manipulating unit); GetSoldItem is
-  // the sold item. GetSoldUnit is the *unit*-sale response — a Tavern hero, a Mercenary Camp's
-  // ogre — raised by EVENT_(PLAYER_)UNIT_SELL (269/286; see Interpreter.pumpSellUnitEvents),
-  // which is a different event from the SELL_ITEM above.
+  // (GetSellingUnit, and there GetTriggerUnit is the shop too) and the buyer (GetBuyingUnit =
+  // the manipulating unit); GetSoldItem is the sold item. GetSoldUnit is the *unit*-sale
+  // response — a Tavern hero, a Mercenary Camp's ogre — raised by EVENT_(PLAYER_)UNIT_SELL
+  // (269/286; see Interpreter.pumpSellUnitEvents), a different event from the SELL_ITEM above.
   def(rt, "GetManipulatedItem", (c) => resp(c, "ManipulatedItem"));
   def(rt, "GetManipulatingUnit", (c) => resp(c, "ManipulatingUnit"));
   def(rt, "GetSoldItem", (c) => resp(c, "ManipulatedItem"));

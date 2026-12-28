@@ -109,6 +109,9 @@ export interface FrameModel {
   textRevision: number;
   /** Which frames' text changed since the drawing last took the set. */
   textChanged: Set<number>;
+  /** …and the same two for a VALUE (`BlzFrameSetValue`): a bar's fill is moved in place. */
+  valueRevision: number;
+  valueChanged: Set<number>;
   /** frame → the FRAMEEVENT indices a trigger is registered for on it. */
   events: Map<number, Set<number>>;
   /** Every frame under its (createContext, name) pair, the newest of a pair winning — what
@@ -144,7 +147,7 @@ export const ORIGIN_STATE = -1;
 export function emptyFrameModel(): FrameModel {
   return {
     frames: new Map(), lib: new FdfLibrary(NO_FILES), sources: [], gameLoaded: false, gameFiles: new Set(),
-    revision: 0, textRevision: 0, textChanged: new Set(), events: new Map(), byName: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
+    revision: 0, textRevision: 0, textChanged: new Set(), valueRevision: 0, valueChanged: new Set(), events: new Map(), byName: new Map(), boardPieces: [], marks: new Set(), markRevision: 0,
     origin: { handleId: ORIGIN_STATE, hidden: false, at: 0 },
   };
 }
@@ -182,8 +185,10 @@ export function restoreFrames(rt: Runtime, saved: SavedFrames): void {
   if (m.gameLoaded) readGameTemplates(m, rt.hooks?.readMapFile);
   for (const s of m.sources) m.lib.loadOverride(s.id, s.text);
   m.textChanged = new Set();
+  m.valueChanged = new Set();
   m.revision++;
   m.textRevision++;
+  m.valueRevision++;
   m.markRevision++;
 }
 
@@ -225,7 +230,15 @@ const registryKey = (name: string, createContext: number): string => `${createCo
 
 /** The game's minimap: the frame a map parents its own marks to, by origin type or by name. */
 export const isMinimapFrame = (f: FrameObj | undefined): boolean =>
-  !!f?.origin && (f.name === `OriginFrame${ORIGIN.MINIMAP}_0` || f.name === "Minimap");
+  !!f?.origin && (f.name === originFrameName(ORIGIN.MINIMAP, 0) || f.name === "Minimap");
+
+/** How full a SIMPLESTATUSBAR is, 0…1: its value between its ends, which are 0 and 100 until the
+ *  script says otherwise ("UI: Creating a Bar", hiveworkshop 316254). */
+export function barFill(f: FrameObj): number {
+  const min = Number(f.extra?.minValue ?? 0);
+  const max = Number(f.extra?.maxValue ?? 100);
+  return max > min ? Math.max(0, Math.min(1, (f.value - min) / (max - min))) : 0;
+}
 
 /** The pieces of the game's own multiboard (`UI\FrameDef\UI\MultiBoard.fdf`) a map hangs its
  *  frames on and pins them to. W3Champions' Castle Fight draws its whole scoreboard that way: a
@@ -433,8 +446,8 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzGetOriginFrame", (c, a) => {
     const type = c.rt.enumIndex(a[0] ?? JNULL);
     const index = asInt(a[1]);
-    // A command or an inventory button is ALSO a named frame, and a script reaches the one
-    // button both ways (compat/stockFrames.ts `originFrameName`) — so it is one frame here.
+    // A command or an inventory button is ALSO a named frame, and so is the minimap: a script
+    // reaches the one piece both ways (compat/stockFrames.ts `originFrameName`) — so it is one frame here.
     const named = originFrameName(type, index);
     if (named) return out(model(c).byName.get(registryKey(named, 0)) ?? make(c, named, 0, true, 0, ""));
     const id = c.rt.handles.intern(`originframe:${type}:${index}`, () => blankFrame(`OriginFrame${type}_${index}`, index, true, 0, ""));
@@ -525,7 +538,25 @@ export function registerFrameNatives(rt: Runtime): void {
   set("BlzFrameSetAlpha", (f, a) => { f.alpha = asInt(a[1]); });
   set("BlzFrameSetScale", (f, a) => { f.scale = asNum(a[1]); });
   set("BlzFrameSetTexture", (f, a) => { f.texture = asStr(a[1]); f.textureSet = true; });
-  set("BlzFrameSetValue", (f, a) => { f.value = asNum(a[1]); });
+  // A value is a bar's fill, and a map writes it on a timer (Kobold Kingdom sets four bars five times
+  // a second), so like a text it has a counter of its own and is no rebuild.
+  def(rt, "BlzFrameSetValue", (c, a) => {
+    const f = frame(c, a[0]);
+    if (!f) return JNULL;
+    const s = c.rt.screens;
+    const m = model(c);
+    const value = asNum(a[1]);
+    const here = s.hostAlone(c.rt);
+    for (const copy of s.writes(c.rt, f, here)) {
+      if (copy.value === value) continue;
+      copy.value = value;
+      s.changed(f.handleId, s.audience(c.rt, here));
+      if (copy !== f) continue;
+      m.valueRevision++;
+      m.valueChanged.add(f.handleId);
+    }
+    return JNULL;
+  });
   set("BlzFrameSetSize", (f, a) => { f.width = asNum(a[1]); f.height = asNum(a[2]); f.sized = true; });
   // The tooltip frame is the ENGINE's to show from then on: hidden until its owner is hovered.
   set("BlzFrameSetTooltip", (f, a, c) => {
@@ -723,7 +754,26 @@ export function registerFrameNatives(rt: Runtime): void {
   def(rt, "BlzGetTriggerFrameText", (c) => jStr(triggerFrame(c)?.text ?? ""));
 
   // --- reading ----------------------------------------------------------------------
-  def(rt, "BlzFrameIsVisible", (c, a) => jBool(seen(c, a[0])?.visible ?? false));
+  // ON SCREEN, not "was it told to show": a frame inside a hidden one is not visible, whatever its
+  // own flag says ("BlzFrameIsVisible also checks for the visibility of the parent", Hive "UI - The
+  // concept of Parent-Frames", 320238). Kobold Kingdom's shops are two panes of one panel and it
+  // is the PANEL that starts and ends hidden, so a shop's button asks its pane whether to open or
+  // close: answered with the flag, the Shinykeeper's pane was "open" from the start and every
+  // press closed a shop that was not there. A TOOLTIP on the way up is the engine's to show and
+  // says nothing here — the same exemption the drawing makes (ui/scriptFrameTree.ts `shown`).
+  def(rt, "BlzFrameIsVisible", (c, a) => {
+    const f = seen(c, a[0]);
+    if (!f?.visible) return jBool(false);
+    const m = model(c);
+    let up = f.tooltipOf ? undefined : m.frames.get(f.parent);
+    for (let n = 0; up && n < 64; n++) {
+      const x = c.rt.screens.asked(c.rt, up);
+      if (x.tooltipOf) break;
+      if (!x.visible) return jBool(false);
+      up = m.frames.get(x.parent);
+    }
+    return jBool(true);
+  });
   // The text of one of the game's own readouts is LIVE — what the console is showing now — until
   // the script writes over it: Gaias draws its own health bar by parsing the portrait's
   // "657 / 657" every 0.04 s, and copies the selection's name out of `SimpleNameValue`.
