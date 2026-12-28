@@ -347,6 +347,16 @@ fengari 是确定性的纯 JS
 解释器，宿主不加时钟、不加 locale、也不遍历顺序可能不同的 JS `Map`。要留意的一件事是遍历
 `pairs(_G)` 并 ACT 于其顺序的地图；宿主自己在加载时做一次，并在使用名字前排序。
 
+**上下界写反了也是一次滚动**，对 `GetRandomInt`、`GetRandomReal` 和 `math.random` 都一样：引擎把两者之间的
+**距离**加到第一个上，于是 `GetRandomInt(5, 1)` 滚出 5 到 9（在真实客户端上测得，lep 的 jassdoc 关于
+`GetRandomReal` 及其 issue 151）。标准 Lua 在那里抛 "interval is empty"，我们也曾如此：Kobold Kingdom 把一次
+Gold Rush 挖掘的大厅放在 `math.random(0-360)`，本是 `(0, 360)` 的笔误，于是它的大厅、矿、塔和矿工从不出现，
+计数器停在 0/200。
+
+**一个 native 可以用过少的参数调用。** JASS 不能，Lua 能，缺的那些是 nil。桥把调用补到 common.j 所声明的
+参数个数（`Runtime.nativeArity`），于是 native 读到 0、false 或 null；不够时它撞上 `undefined` 而什么也不做。
+Kobold Kingdom v2.0 不带第三个参数调 `SetHeroLevel(unit, lvl)`，它 45 级的英雄一直停在 1 级。
+
 **没有 NaN 或无穷进入引擎。** Reforged 的 Lua 不产生它们 —— `0/0` 是 1.0、`1/0` 是 2^127、
 `100/0` 是 0、`math.sqrt(-1)` 是 0（fact 4）—— 而 fengari 按 JavaScript 的方式做除法。所以在
 fengari 的 VM 里补丁了除法（`luai_numdiv`，patches/fengari@0.1.5.patch：零除数把被除数按 2^127
@@ -863,6 +873,11 @@ frame 模型现在 DRAWS（`ui/scriptFrames.ts`），而且由画游戏自己面
   （hiveworkshop 316034），其截图显示只剩那个盒子。只有 2.0 的控制台美术能在该调用后存活。
   `ORIGIN_FRAME_WORLD_FRAME` 是**整块屏幕**、不是 4:3 盒：挂在它上面的 frame 挂在窗口边缘
   （Kobold Kingdom 的标题画和队伍面板）。
+  `BlzFrameIsVisible` 答的是**屏幕**、不是 frame 自己的标志：藏在一个被隐藏 frame 里的 frame 不可见
+  （hiveworkshop 320238，"The concept of Parent-Frames"）。Kobold Kingdom 的商店拿一个藏在隐藏面板里的
+  窗格问它，用来在打开与关闭之间选，于是拿标志作答时，Shinykeeper 的按钮关掉了一家从没开过的商店。
+  而一个被隐藏的 frame 仍有一个**位置**：钉在它上面的东西就站在那儿（`placeOfHidden`，
+  ui/scriptFrameTree.ts）。那张地图亮着的 "craft" 按钮就压在灰掉的那个之上，而后者是隐藏的。
   一个从鼠标底下移走的 frame 是 **LEFT**（`FRAMEEVENT_MOUSE_LEAVE`），
   尽管浏览器对此一言不发：那张地图就只靠该事件隐藏它的 tooltip
   （`ScriptFrames.leaveGone`）。悬停是 **FRAME** 的、不是 DOM 元素的：
@@ -952,7 +967,7 @@ DotA 搭建英雄所用的其余部分，是地图用作 BASE 的 stock 技能 �
 | `Aspb` | Spellbook | 一个打开 `spb1` 技能页的按钮，单位有书期间拥有它们（`syncBookAbilities`、`SimAbility.book`、卡片页 `book:<id>`） |
 | `Agho` / `Apiv` | Ghost / Permanent Invisibility | 永久隐身；一次攻击或施法暴露它，并在 `Dur1` 后淡回（`PERMANENT_INVIS`） |
 | `Apig` | Permanent Immolation (Graphic) | Infernal 的 `ANpi` 灼烧（`PERMANENT_IMMOLATION`） |
-| `Apsh` | Phase Shift | 无敌且退出行动 `Dur1`，戴着它的 `Specialart` |
+| `Apsh` | Phase Shift | 一个由**一击**触发的自动施法（`tickStruckShifts`），Faerie Dragon 从出生起就开着：无敌、不被画出、退出行动 `Dur1`，它的 `Specialart` 在她离开处、也在她回来处再来一次；她的 Mana Flare 烧着时禁用 |
 | `AI**` | 单位 OWN 列表上的物品技能 | 被动像在携带者身上一样生效（`AIdd` 是 Elune's Grace 的 `pierceTaken`/`magicTaken` —— Spell Shield）；从列表施放的主动物品 code 跑物品的效果（`AIct` = Moonstone 的夜晚 —— Darkness） |
 | `AUfa` `ANbr` `ANpa` `AIha` `AIda` `AIde` `AIsb` `Amgl` `ANic` `ANde` `Aphx` | dummy base | 按 stock 行的瞄准可施放 / 被动；效果由地图的 trigger 做 |
 
@@ -983,7 +998,7 @@ Faerie Dragon 的 Mana Flare、Phoenix 的火、每个 critter 的 Wander。每�
 | `Apos` | Possession (RoC) | 无控制的 `Aps2`：灵魂在施法时离开，身体在落点换手 |
 | `ANsu` | Submerge | morph 开关（DataA ⇄ `UnitID1`） |
 | `Amfl` | Mana Flare | 一个 CHANNEL（+DataE 护甲）；`Area1` 内敌方一次施法由**一条**龙应答、随后等 `Cast1`：施法者及他一方 `Rng1` 内每个用蓝者付出 cost × DataA/DataB、上限 DataC/DataD，溅射按**施法者**的抗性抵挡，全在法术出手之前（`flareStrike`、`sim-mana-flare-test.cjs`） |
-| `Apxf` | Phoenix Fire | 每 `Cool1` 抛向附近敌人：DataA，然后每秒 DataB、持续 `Dur1`/`HeroDur1` |
+| `Apxf` | Phoenix Fire | 每 `Cool1` 抛向附近敌人（绝不是一个魔法免疫的）：DataA，然后每秒 DataB、持续 `Dur1`/`HeroDur1` |
 | `Assp` / `Aspd` | Spawn Spiderlings / Spiders / Hydra | 在它死的地方 DataA 个 DataB（`deathSpawns`） |
 | `Asac` | Sacrifice | Acolyte 走进坑里（`TARGET_COMES_TO_CASTER`）并消失；坑随后在自己的队列上按 `bldtm` TRAIN Shade（Cancel 把 Acolyte 还回来） |
 | `Acoi` / `Adec` | Mount / Dismount | 飞行器与步行者相会，一对是 `UnitID1`；骑手分回 DataA + DataB |
@@ -1139,6 +1154,15 @@ mdx-m3-viewer 的、打了补丁（`patches/mdx-m3-viewer@5.12.0.patch` 里的
 "enUS"。完全没声明的：`RACE_PREF_FORSAKEN`（docs/patches.md）和 `ITEM_TYPE_EQUIPMENT`，后者的
 index 是 1.30.4 自己的 `ITEM_TYPE_UNKNOWN`。
 
+### 一条 SIMPLESTATUSBAR 的填充
+
+地图为自己画的每一条 bar（血、蓝、Kobold Kingdom 的烛蜡、Risk Europe 的 "Fight Bonus"）都是一个
+`SIMPLESTATUSBAR`：一张 `BarTexture` 从左起显示到 `BlzFrameSetValue` 所说的那么远，在 0 到 100 之间，
+除非 `BlzFrameSetMinMaxValue` 点名别的端点，并由 `BlzFrameSetTexture` 换掉（hiveworkshop 316254）。
+那张图在该值处被**裁断**、不是被压扁，盖在文件的 BACKGROUND 层之上、其余一切之下
+（`fillBar`，`ui/scriptFrameTree.ts`）。一个值像文字一样就地打补丁
+（`FrameModel.valueRevision`），从不重建：地图一秒写好几次它的 bar。我们过去只画背景。
+
 ### Gaias Retaliation —— 用游戏自己的控制台搭出的 HUD
 
 Gaias Retaliation ORPG（`GaiasORPG_v1_3A`）不在控制台旁边画一个 HUD：它把控制台**拆开**。一个函数
@@ -1154,6 +1178,10 @@ Log 按钮成它自己的一列圆按钮 —— 而且它也 READS 控制台：�
 - **显示与否从结果读出。** 一个 stock 部件在屏幕上，当它链上每个 frame 都 visible AND（若
   `BlzHideOriginFrames` 生效）其中有一个是在它之后被显示或改父的。这正是让一张只是隐藏的地图
   （Test of Balance）仍失去一切的原因。
+- **挂在地图自己某个 frame 上的部件随之去来。** Kobold Kingdom 隐藏控制台、按名字找到小地图
+  （`MiniMapFrame`，与 `ORIGIN_FRAME_MINIMAP` 同一个 frame）、把它改父到自己的技能条上。它随后把
+  两张图和它的目标计数器钉上去：钉在小地图上的 frame 站在我们的之上，而被给了 0 以上 LEVEL 的
+  画在它上面。
 - **只有脚本钉住的才被摆放。** 一个 absolute point 钉边；一个带角落和缩放的部件是我们自己的 cell ×
   那个缩放、从角落量起。脚本给命令行的间距 0.0305，正是我们的 cell（0.0396）× 0.77 —— 这就是
   尺寸吻合的校验。

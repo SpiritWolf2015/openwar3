@@ -130,6 +130,16 @@ playable area = camera bounds *放宽*留边），
 **每张**地图的 `GetPlayableMapRect()`、
 不只是镜头。
 
+**小地图**在脚本挪过 camera bounds 之后
+给同一个被放宽的 rect 加框
+（`scriptMinimapFrame`，`world/terrain.ts`）。
+一个贴着地图边缘铺开的区域，
+其留边会伸出地形之外，
+而它的框就在那里被裁掉：
+Kobold Kingdom 的起始枢纽就是一例，
+而按整张地图画出来，
+它所有标记都挤在一个角上。
+
 ## 4. 那个染色是迷雾，且游戏自己这么说
 
 `UI\MiscData.txt` 把边界的颜色放在

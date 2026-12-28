@@ -221,6 +221,30 @@ MiscGame 的行（`dataVersion()`），
 所以一局 RoC 对局问 `Custom_V1\` 里同 id 的行；
 那一列是可破坏物注册表跨开关借用的唯一一样东西。
 
+**……还有一列把行取出去。**
+Reign of Chaos 的 `AbilityData.slk` 和
+`ItemData.slk` 是整张表，
+仍列着资料片的行、标 `version` 1
+（799 个技能里的 314 个、
+226 个物品里的 95 个），
+而它的卡片还点名其中五个：
+`Adec` Dismount 在 Hippogryph Rider 上，
+`ACfu` Frost Armor 在 Ice Troll High Priest
+和 Rogue Wizard 上，
+`Absk` Berserk 在两个战役兽人上。
+原版这些全没有。
+用一张触发器地图在
+以 `-classic` 启动的 1.30.4 客户端上问过
+（2026-12-25）：
+95 个物品全被拒、其余 131 个造出来，
+19 个标了记的技能里 19 个被拒、
+另外 17 个里 17 个给了，
+400 次随机里没出一件标记物品。
+`rowInEdition`（`src/data/edition.ts`）
+就是这条规则，两个加载器都问它。
+`UpgradeData` 和 `DestructableData`
+也有这一列，没被问。
+
 ### 2. `Units\MiscGame.txt` —— 被编译进去，所以重述
 
 游戏性常量是

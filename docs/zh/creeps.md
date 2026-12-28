@@ -14,12 +14,20 @@
  handful 条**规则**，
 且每条都引在承载它的代码旁。
 检查是 `tools/tests/sim-creep-sleep-test.cjs`、
-`tools/tests/sim-creep-spells-test.cjs`
-和 `tools/tests/sim-creep-behaviour-test.cjs`
+`tools/tests/sim-creep-spells-test.cjs`、
+`tools/tests/sim-creep-behaviour-test.cjs`
+和 `tools/tests/sim-creep-lab-test.cjs`
 （`pnpm sim:test`），
-后两者由安装自己的单位与技能行构建。
+后三者由安装自己的单位与技能行构建。
 
 ## 来源
+
+**[Creep Lab](../../tools/creep-lab/README.md)** ——
+我们自己的地图，在原版 1.30.4 客户端上玩：
+melee 地图的 138 个营地和每一种野怪技能，
+都记录并计数。
+它与下面哪份指南冲突时，以实验室为准：
+它是真实客户端，而指南只是玩家注意到的东西。
 
 先游戏自己的数字
 （`Units\MiscGame.txt` 的
@@ -80,7 +88,14 @@
 | 一个野怪不会为**威胁不到任何人的东西**（一栋没在打营地的建筑、一个工人）放弃一次**追击**：只会为另一个威胁放弃。而一栋不会走的建筑，只有当野怪在它的**触及范围内**才算"在打营地"，不是仅仅被瞄准了就算。 | Ark 的 AoW 指南，议题 #480 | `worthTheChase`、`attackingCreeps` |
 | 一个在**塔**上的野怪在自身生命 **60 %** 以下脱离、且走回家时不还火。 | Wowpedia | `CREEP_TOWER_FLEE_HP`、tickCreep、`provoke` |
 | **Ensnare** 落在战斗开始后**进入**其 500 的非英雄上；原本已在里面的豁免，营地已网过一次的也豁免。它是一个 TARGET 法术（`[Aens]`/`[ACen]` 不带 `Orderon`），于是野怪施法者按它、并在其目标挑选里问规则（`CasterView.refuses`）。一条关于营地如何**选择**的规则——一条直接指令从不被它拒绝。 | 176；func 行 | `SimUnit.ensnareSeen`、`trackEnsnareSeen`、`noteEnsnared`、`creepNetRefused` |
-| **Lightning Shield** 要穿戴者**碰到**另外两个（`Area1` 160 内三个、边对边、且一栋**建筑**算——Ancient of War）。**Hurl Boulder** 偏爱英雄。**Slam** 要三个。 | 176；warcraft-gym | casting.ts 的 `CAST_RULES` |
+| **Lightning Shield** 要穿戴者**碰到**另外两个（`Area1` 160 内三个、边对边、且一栋**建筑**算——Ancient of War）。**Slam**、**War Stomp** 和 **Howl of Terror** 要三个，几道波（Shockwave、Carrion Swarm）也要。 | 176；warcraft-gym；Creep Lab | casting.ts 的 `CAST_RULES`、`CREEP_QUORUM` |
+| **多数被按下的技能是在应答一击**：每有一击落在施法者或营地伙伴身上，它就可能朝落这一击的人施法，每个技能各有一个概率（Purge 三分之一、Hurl Boulder 八分之一、Entangling Roots 十分之一）。少数也用来开打，对第一个上来的敌人：Cyclone 几乎总是，Purge 和 Shockwave 一半时候，Firebolt、Hurl Boulder 和 Roots 从不。没人打它这一方的施法者什么也不扔。 | Creep Lab `--blows`（114 次施法里 100 次在其目标一击的 0.13 s 内，其余里 13 次是开场） | `CREEP_ANSWERS`、`SimWorld.creepProvoked`、`CreepCaster.answerProvoked` |
+| **全地图的野怪共用一口施法时钟**：那些施法里任意一次之后，一秒内任何地方的野怪都不再按另一个。同时打两个营地，各自只拿到一半。 | Creep Lab（1,285 次施法：18 次落在另一只野怪施法的 0.75 s 内，而按概率本该有约 490 次） | `CREEP_CAST_LOCK` |
+| **其余被按下的技能是掷点等出来的**，各自在其能被施法的那些秒上有一个平均等待（Ensnare 110、Devour 17、Divine Shield 2）；概率不随它已就绪多久而增长。一个 AUTOCAST 从不等待 —— 除了 Raise Dead，它按行算一个，也一样靠掷点。 | Creep Lab | `CREEP_WAIT`、`CreepView.hesitates`、`CREEP_PRESSED` |
+| **一个 Hurl Boulder 不找英雄**，不管指南怎么说：它落在打人的那个身上。一个 Purge 绝不落在**远程**单位上，除非它是召唤物，而 Cripple 只落在远程身上。 | Creep Lab（234 次 Purge 里 0 次落在远程单位，24 次 Cripple 里 24 次） | `creepPurgeRefused`、`CREEP_AIMS_AT_RANGED` |
+| **一个被拉出触及的受害者会被放开**，换一个在触及内的敌人，无论有没有 focus，0.3 s 之后。若没别人在触及内，野怪就追他。 | Creep Lab | `victimAwayT`、`CREEP_LETS_GO` |
+| **Parasite** 落在濒死的（35 % 及以下）身上，**Cyclone** 落在 85 % 以上的，**Charm** 在 90 % 以上，**Rejuvenation** 落在一具 35 % 及以下的身体上。 | Creep Lab（95 之 95） | `CREEP_AIMS_AT_LIFE` |
+| 一个野怪**建筑**会施法（Forgotten One 的触手），一个 **Goblin Sapper** 或 Clockwerk Goblin 会朝进入其索敌范围的人跑过去。 | Creep Lab | `canAct`、`SimWorld.sapperPrey` |
 | **Purge** 落在**在打营地**的谁身上、召唤物优先：一个没攻击就被挪进来的 Water Elemental 会让位给"你的其他单位之一"。它绝不落在穿着营地自己 Lightning Shield 的身体上（那会把盾剥掉），且盾在它**之前**被问，无论卡片顺序如何：一支箭、一面盾、没有 Purge。 | 176；Ark 的 AoW 指南（Amazonia，wizard 的蓝条；Terenas Stand） | `creepPurgeRefused`、casting.ts 的 `first` |
 | **Lightning Shield 野怪技巧**：Renegade Wizard 从不给一个**自己一方**站在旁边的单位上盾、含它自己——盾会烧他们。所以必须"从远处攻击"（纯近战要"finesse"：攻击者碰到 wizard），随后把带盾单位走进营地。一个盾的击杀属于**拥有**盾的一方——wizard 的不给经验或赏金、玩家的 Shaman 的给——且**施法者死后仍如此**。 | 176；维护者 | casting.ts 的 `touching`/`spares`、`burnsOwn`；world.ts 的 `shieldCasters`/`killerUnit` |
 | **Frost Armor / Inner Fire / Bloodlust**（任何非治疗的友方自动施法）落在**战斗中**的盟友上——先被攻击的那个、然后一个正在挥击的——且**只要还有别人就绝不落在施法者身上**：一个 Ogre Magi 给 Ogres 上 buff、作为最后一个站着的才拿自己的 Bloodlust。一个已穿上的 buff 不算活，于是第二次施法找到第二具身体。 | warcraft-gym；维护者对真实客户端 | `autocastTarget`、`fightSides`、`autocastWants` |
@@ -90,6 +105,7 @@
 | 一个野怪（和一个电脑）的自动施法**全被 ARMED**——一次一个的规则是玩家的按钮。Geomancer 跑 Slow **和** Abolish Magic；两者从不被当作刻意施法按下。Abolish Magic 只在**带时钟**的 buff 里找活：一个光环的刷新时钟不算，于是一个面对 Paladin 的营地会驱散半秒后就回来的 Devotion Aura、直到蓝没了。 | Hive 193280 post 20；议题 #176 | `SimWorld.armAutocast`、`AiCaster.armAutocasts`、`clockedBuff`、`worthDispelling` |
 | 一个野怪**只在它营地在打时施法**；Heal 是它休息时跑的唯一自动施法。一个施法中的野怪算在打。 | （正是一个营地不 Cyclone 路人的全部理由） | `creepInFight`、`creepAggroed`、`tickAutocast`、`CreepView.engaged` |
 | **一个玩家的闲置单位**任营地自处、直到营地打起来；一个**脚本设为与野怪为敌的城镇**（Neutral Passive，关掉 `ALLIANCE_PASSIVE`）不等：它的塔和守卫对触及内任何没睡着的野怪开火。 | 在原版上玩 Founders of the North 1.24 | `leavesCampBe` |
+| ……而一个**在行军中**的野怪不算营地：在 attack-move 或 patrol 上（只有脚本会给一个 Neutral Hostile 这两者）它落下第一击之前就像任何敌人一样被捡起。 | （推断：Kobold Kingdom 的波次，它们打着时仍保持 attack-move） | `leavesCampBe` |
 | **Sleep**、call for help、牵引与返回、放置与商店通知。 | MiscGame/MiscData；creep basics | `tickCreep`、`alertCamp`、`notifyCreepsOf*` —— 见代码 |
 | 一个野怪只在其**营地安静**时才打盹：没有营地伙伴在攻击或施法（对任何敌人、不只是它自己能打的）、没有敌对者的攻击落在这个营地上、且没有成员在 `CREEP_SLEEP_CALM`（3 s）内被击中。一场战斗已结束的营地在那之后仍立刻睡。3 s 是我们的（维护者的）——没有文件陈述一个入睡延迟。 | 维护者 | `CREEP_SLEEP_CALM`、`campQuiet`、`SimUnit.struckAt`、tickCreep |
 | **一次 attack-move 会放过一座睡着的营地**：玩家的军队既不选一个睡着的、也不吵醒营地，而对野怪本身下的一次攻击指令两者都做。一个电脑的座位除外，因为两个 AI 都用 attack-move 打野。 | 维护者（bug 报告） | `leftSleeping`、`attackMoveTarget`、`tickAttackMove` |
@@ -196,11 +212,30 @@ helper 锚定之后，
 3. **野怪拷贝保留种族 `Requires`**
    （`[ACen] Requires=Roen`），
    而一个中立玩家什么都不研究。
-   一个中立所有者满足每个需求
-   （`SimWorld.techMeets`）
-   —— 同一条规则从另一侧看，
-   就是一个被魅惑的 Trapper 的 Ensnare
-   对一个没升级的玩家变暗的怪癖。
+   让它们自由的是它们自己
+   `AbilityData.slk` 的 `checkDep`，
+   即 World Editor 的 "Check Dependencies"：
+   拷贝上是 0、种族行（`[Aens]`）上是 1，
+   且只有带 1 的行才被问
+   （`AbilityDef.checkDep`、`SimWorld.techMeets`）。
+   它跟着**行**走、不跟着所有者走。
+   一个被雇佣或被魅惑的 Trapper
+   保留它的 Ensnare，
+   而一个中立的**种族**单位像玩家的那样需要研究
+   （实测：tools/creep-lab/README.md）。
+   一个脚本用
+   `SetPlayerTechResearched(Player(PLAYER_NEUTRAL_AGGRESSIVE), …)`
+   给它，记在中立自己的槽下
+   （`SimWorld.unitMeets`）。
+   带这样一行的库存中立单位是 naga
+   （`nnsw`、`nmyr`、`nwgs` ……）
+   和少数战役单位，
+   TFT melee 地图的营地里一个也没有。
+   Reign of Chaos 的表给两只野怪各带一行：
+   Ice Troll High Priest 和 Rogue Wizard 身上
+   naga 的 Frost Armor（`ACfu`），
+   而那个客户端根本没有这个技能
+   （docs/editions.md、`rowInEdition`）。
 
 且没有东西按一个野怪的**非自动施法**按钮：
 melee AI 为它的座位施法、
@@ -239,7 +274,8 @@ melee AI 为它的座位施法、
 |---|---|---|
 | `ACtb` Hurl Boulder | `AHtb` Storm Bolt | golem 什么也没扔。同形状：`Ctb1` 100 伤害、`Dur1` 2 s 眩晕、`Rng1` 800、`Cool1` 8、`BPSE`。 |
 | `ACtc` Slam（Thunder Lizard 上是 `ACt2`） | `AHtc` Thunder Clap | 70 伤害、0.25/0.25 减速、`Area1` 250、`Dur1` 4 s、`BCtc`。 |
-| `ACdv` Devour | `Adev` Kodo Devour | 龙、Dragon Turtle 和 Salamander Lord 谁也没吞。 |
+| `ACdv` Devour | `Adev` Kodo Devour | 龙、Dragon Turtle 和 Salamander Lord 谁也没吞。它触及 100、它们从 500 吐出，于是野怪**走到**受害者跟前（`CREEP_WALKS_UP`，src/ai/creeps.ts），约每 17 s 战斗一次，Kodo Beast 每 8 s 一次（Creep Lab）。 |
+| `ACad` Animate Dead | `AUan` Death Knight 的 | Death Revenant 和 Satyr Hellcaller 谁也没复活。250 蓝、120 s，被复活的可以被杀（`Hre2` 0）。触及内有**六**具尸体时立刻按下，正是它能复活的全部（`DataA1`），四具或五具时从不（Creep Lab，八场各八具的战斗）。 |
 | `ACrn` Reincarnation | `AOre` Tauren Chieftain 的 | Centaur Khan、Ancient Sasquatch 和 Ancient Wendigo 从没站起来 —— 且 `tryReincarnate` 还要一个 HERO，而没有任何 `ACrn` 携带者是。 |
 | `ANin` Inferno | `AUin` Dreadlord 的 | 野怪/Pit Lord 行什么也没召。 |
 
@@ -714,8 +750,12 @@ Ensnare 是唯一一个美术**按目标**挑两次的法术，
 **野怪何时按这些**
 是 `src/ai/creeps.ts`
 加 `CAST_RULES` 里那些有来源的规则。
-Hurl Boulder 的是 `heroMana`
-—— "The Golem will prioritize to target hero
+Hurl Boulder 在那儿是 `heroMana`，
+如今它只属于**电脑玩家**的 golem：
+野怪的朝打它的那个人扔
+（`CREEP_ANSWERS`，实测）。
+它当初所出的指南：
+"The Golem will prioritize to target hero
 units that are attacking it"
 （warcraft3.info 176）
 加 "often prioritizing Heroes or casting units"
@@ -804,6 +844,24 @@ loader 的 footprint 作其碰撞），
 
 ## 开放、且值得对真实客户端实测的
 
+- **给一个中立玩家的研究只解锁它的技能、
+  别的还都没有**：一项属性升级
+  （`SetPlayerTechResearched(Player(12), 'Rhme', 3)`）
+  到不了中立单位的伤害或护甲
+  （`sumUpgradeBonuses` 问的是所有者 -1）。
+  没在原版上测过。
+- [Creep Lab](../../tools/creep-lab/README.md)
+  看到而我们没做的：
+  Barbed Arachnathid 受伤时钻地、
+  上来时已治好；
+  一场战斗的第一次挥击比我们的晚约一秒；
+  且**夜里**一个走到睡着的营地旁停下的 Footman
+  很快就被打，而我们的规则是靠近不吵醒任何人。
+  在一个中立的**种族**单位手里，
+  原版还用 Spirit Link、Corporeal Form、
+  Phase Shift、Possession 和甲虫的 Burrow。
+  它为电脑玩家和为英雄技能（8 到 11）
+  的那些阶段还没读过。
 - "Camp" 标志除 200 之外是否还做什么
   （对建造充耳不闻是推断），
   以及野怪 Shockwave 的法定人数

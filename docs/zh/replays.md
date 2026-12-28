@@ -51,7 +51,7 @@ id 来自地图而非加载顺序、
 | `sel` | 脚本的选中泵（`pumpMapScript`） | 同一个泵，从文件里 |
 | `dlg` / `frame` / `pev` | `Interpreter.inputTap` —— 对话框按钮、frame 事件、玩家事件 | 解释器自己的 `fire*` |
 | `cheat` / `cheatsel` | `RtsController.onCheat` / `onCheatSelected` | `cheat(kind, player)` / `cheatSelected(kind, ids)` |
-| `lock` | `summonBirth` —— 从召唤物**模型**读出的生成锁 | 直接写到单位上 |
+| `lock` | 仅旧录制：召唤物的 Birth 动画曾按住它，从它的**模型**读出 | 忽略 —— 召唤物立刻行动 |
 | `ally` / `give` | F11 Allies 菜单 —— 它直接写到对局上、从不过 `execute` | `setPlayerAlliance` / `transferResources` |
 | `settle` | `captureSave`，当取一份存档让一次 path search 提前落地（`SimWorld.settleForSave`） | 同一步同一相位 `settleForSave` |
 | `file` | 每个路径的**第一次** `Preloader` 读、连同它找到了什么（`PreloadDisk`，game/preloadFiles.ts）—— 一张地图的存档码在玩家磁盘上、不在地图里 | 开头读：回放的 `Preloader` 从这些作答、从不读磁盘，且其 `PreloadGenEnd` 什么都不写（游戏会在回放上重写文件；那会把旧对局的码盖到玩家更新的码上） |
@@ -140,9 +140,8 @@ controller 的 AI 块内、其后。
    与训练单位和脚本单位本就一样；
    一栋脚本创建的建筑的盖印
    也在步上落下。
-   一个召唤物仍从模型取的唯一事实
-   —— 其 Birth 动画所定时的生成锁
-   —— 被带在文件里（`lock`）。
+   召唤物再没有任何东西来自它的模型：
+   它从自己存在的那一步就行动。
 
 ## 状态检查
 

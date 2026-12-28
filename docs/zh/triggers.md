@@ -598,7 +598,8 @@ function TextTagSpeed2Velocity takes real speed returns real  { return speed * 0
   在两者上都成立。克隆按 `code` 列免费折进来 —— `ACct`/`AIcs`（creep + 物品 crit）带 `code=AOcr`、
   Chen 的 `Acdb` 带 `code=ANdb`。
 - **一次 deny** —— 你或盟友的一个单位被你方杀死 —— 以死者 owner 的颜色留下一个裸 `!`。
-  颜色在 CLIENT 上从一个玩家**槽**解析，而不是烘进 sim：`SetPlayerColor` 能在对局中挪一个槽的颜色。
+  颜色在 CLIENT 上从一个玩家**槽**解析，而不是烘进 sim：`SetPlayerColor` 能在对局中挪一个槽的颜色，
+  而 Ally Color Mode 像盖在单位上那样盖过它（`RtsController.unitColor`：模式 3 里你蓝、盟友青、敌人红）。
 
 机制上它们是普通 text tag 并共用 `TextTagOverlay`，但由 `CombatTextTags`（同一文件）而非
 `runtime.textTags` 拥有，由渲染器在 sim tick 上而非解释器老化 —— 于是不跑脚本也工作。它们作为另一条

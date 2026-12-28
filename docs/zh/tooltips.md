@@ -134,6 +134,29 @@ UnitTipBackground=UI\Widgets\ToolTips\Human\human-tooltip-background2.blp
 mana / supply、别无其他。
 一个法术的冷却不在上面。
 
+**我们的因此不在花费行上**
+（开发者的要求）：
+秒数和一个小字形
+灰着站在板子右上角
+（`.hud-tooltip-cd`），
+只在一个技能的按钮上、别处没有。
+那个数字是 `cooldownOf`
+（`src/sim/world.ts`），
+按钮的扫过也是拿它量的，
+且它是这个单位**实际得到**的。
+一张地图缩短冷却有两种方式：
+它改写单位自己的行
+（`BlzSetAbilityRealLevelField`、
+Test of Balance 的奖励），
+或者放着行不动、
+在每次施法时重启时钟
+（`BlzStartUnitAbilityCooldown`），
+这从第一次这样的施法起就显出来。
+不印的：一个 toggle 免费的那半边，
+以及一个没谁在倒计时的被动的 `Cool1`
+（Slow Poison 的 5），
+在跑的是 Reincarnation 的。
+
 ### 为什么那条带是带、而那条线是细的
 
 读边框瓦片的 alpha 才让几何讲得通：

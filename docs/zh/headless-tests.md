@@ -110,18 +110,14 @@ Legion TD 11.5-beta5（`war3map.lua`，
   世界现在从 `loadMap` 造出它的那一刻起被按住。
   这适用于**每**一局，不只是无头的。
 - **召唤物的出生锁。** 两次实时 Computer+ 之间第一记不同的打击，
-  是一枚召唤的 Water Elemental 的导弹晚了 0.2 s 落地。
-  那把锁是 sim 仍从模型取的唯一一个事实：
-  Birth clip 的长度，在身体**到达**时写下
-  （`summonBirth` → `RtsController.beginSummonBirth`）。
-  于是一次负载更重的运行在更晚的步上锁住它。
-  一份 replay 把锁作为输入带着（`{k: "lock"}`，docs/replays.md），
-  但两次实时运行各从自己的加载时机取它。
-  一个无头世界现在等一具召唤的身体到了才再走一步
-  （`MapViewerScene.bodiesOwed`），
-  于是锁总是落在造出召唤那一步之后。
-  一场屏幕上的对局不能等，仍在身体到达时取锁；
-  它的 replay 把它作为输入保留。
+  是一枚召唤的 Water Elemental 的导弹晚了 0.2 s 落地：
+  召唤物被它的 Birth clip 按住，
+  而那段长度在身体到达时从**模型**上取。
+  那把锁没了。在 1.30.4 客户端上，
+  一个召唤物从它存在的那一步就行动
+  （tools/abilities-lab），
+  于是 sim 里再没有任何东西来自模型，
+  也没有哪个世界等一个模型。
 
 一局手工打的也有种子：dev 工具（`/dev`）在每个 tab 下都带一个
 **Copy** 按钮显示它（`DevToolsDrawer.buildSeed`），
@@ -164,7 +160,7 @@ runner 把那些行单独归档在
 `run-NNN_seed-S.combat.log`、放在对局日志旁、
 该局自己的 `run-NNN_seed-S/` 文件夹里。
 diff 两次运行的战斗日志给出第一记不同的打击，
-上面那把出生锁的 bug 就是这么找到的。
+上面召唤物那把旧的出生锁就是这么找到的。
 
 ## 自己的数据、自己的引擎文件夹
 

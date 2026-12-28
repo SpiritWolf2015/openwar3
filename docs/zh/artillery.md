@@ -342,14 +342,22 @@ UnitWeapons 的 `minRange`
 Demolisher 和 Meat Wagon 页：
 它们 "cannot attack melee units or any units right next to them.
 You will have to move them away."
-所以单位是**站着**、不后撤：
+所以单位不后撤：
 
 - `acquireTarget` / `bestCreepTarget`
   从不**挑**其中的目标；
 - `engage` 从不朝它挥
   —— 一场单位自己捡起的战斗被丢掉、
-  好让它找能打的东西，
-  而一个**被下令**的目标则被等着；
+  好让它找能打的东西；
+- 被**下令**打其中一个，它朝它**走过去**
+  （`walkIntoDeadZone`），
+  一旦有另一个敌人站在它打得着的地方就立刻开火，
+  而它的指令仍是 "attack"。
+  无人可打时，指令在地面尽头**结束**：
+  点 110 距离外的 Footman 后 0.45 秒，
+  Mortar Team 则是绕城堡走一圈之后。
+  在 1.30.4 和 Reforged 上测得，两者一致
+  （tools/abilities-lab C 730、731、755、756、759、762、793、794）；
 - 往死区里 Attack Ground 站着、不开火。
 
 所以是**玩家**把炮挪开，
@@ -391,6 +399,20 @@ Corrupted Ancient Protector（`ncap`）
 （Cannon Tower 的卡没有，
 热键目录已经这么说）。
 
+装好之后，它像区域法术一样瞄准：
+玩家种族的 `PlacementCursor`
+（war3skins.txt → `SpellAreaOfEffect*.blp`）跟着光标，
+宽度为该槽**最外**一环
+（`Qarea`：Mortar Team 上 200，
+1.30.4 里其余三个是 150
+—— Warsmash 也画这个环），
+炮弹会波及的一切都亮绿。
+谁亮由爆裂自己的规则给出
+（`burstCatches`，经
+`RtsController.armedAoe().shell`），
+所以你自己的 Footman 会亮、飞行单位不会、
+而 `splashTargs` 点名树时树也会亮。
+
 一个唯一能打树的武器就是其攻城武器的单位
 （Mortar Team 的 `targs1` 点名 `tree`）
 把 Attack 指令指向一棵**树**时，
@@ -407,7 +429,8 @@ JASS：`IssuePointOrder(u, "attackground", x, y)`
 （法术导弹的也钉）、抛出的场、友军伤害、
 `enemy` 例外、一次打偏炮弹的爆炸、溅碎、
 闪避、Attack Ground（对着点、
-从射程外、对着树）以及死区。
+从射程外、对着树，
+以及它的绿色预览恰好就是炮弹随后伤到的人）以及死区。
 
 `tools/tests/sim-bounce-test.cjs` 钉住弹跳：
 计数、减半、`ratc`、触及、

@@ -355,7 +355,7 @@ Blizzard（`AHbz`）、
 带 `targs1` = `_`、
 与 Far Sight 完全一样。
 
-## 一个非战斗消耗品被**任何**伤害取消
+## 一个非战斗消耗品被一次攻击、或被 20 点以上的法术取消
 
 十个 `AIrg` 行
 —— Healing Salve、
@@ -370,49 +370,45 @@ Rejuvenation and Replenishment
 `|cff87ceebNon-Combat Consumable|r`
 开头。
 那个标签就是行为。
-暴雪的经典站
-在 Healing Salve 上陈述规则：
+暴雪的经典站：
+"canceled if the units using the potion
+are attacked or are hit by a
+spell which does damage"
+（[heroitemscharged.shtml](https://classic.battle.net/war3/basics/heroitemscharged.shtml)）。
 
-> "This ability will be canceled
-> if the units using the potion
-> are attacked or are hit by a
-> spell which does damage."
-> —— [classic.battle.net/war3/basics/heroitemscharged.shtml](https://classic.battle.net/war3/basics/heroitemscharged.shtml)
+要多重，[Items Lab](../../tools/items-lab/README.md)
+问了 1.30.4 客户端：
 
-**没有伤害阈值。**
-这是实现曾掉进去一次的坑：
-一根从 Liquipedia 取、
-在任何文件里都无法确认的
-20 伤害条
-让一份 salve
-跑过整个前期，
-那里一个 Footman 或 Ghoul 的一击
-落得比那少
-—— 于是 salve 为之存在的
-唯一时期
-正是它不能被打断的时期。
-那些行确实带两个自己的布尔
-（`DataD1`/`DataE1`，
-在 `AbilityMetaData` 里
-以 `irl4`/`irl5` 打作 `bool`），
-但没有已发行的 WorldEditStrings
-给它们命名、
-且 Hive 上关于 Clarity Potion 的帖
-报告编辑器反正把它们标错
-—— 于是没有东西门控在任一上。
-十行全带 `DataE1 = 1`。
+* 一次**攻击**以**任何**大小结束它
+  —— 一个 Footman 或 Ghoul 的一击、单独一点；
+* 一个**法术**从 **20 点**起结束它
+  （`REGEN_BREAK_SPELL`），
+  在护甲与抗性**之前**计：
+  19 让它继续浇、20 结束它，
+  法术落在 footman 上翻倍、
+  落在英雄上减半，都一样。
 
-规则的另一半是它**在哪**被强制。
-它是任何移除生命点的路径、
-不是攻击路径：
+（这个 20 曾被用在这里的一切上、
+连攻击也算，因此被去掉；
+之后又什么阈值都不用了。
+两者各只对了一半。）
+没有**驱散**能结束它，
+变得无敌也不能，
+尽管朝无敌的饮用者挥出的一击可以。
+那些行带两个自己的布尔
+（`DataD1`/`DataE1`）；
+没有东西门控在任一上。
 
-| 路径 | 为什么算 |
+它在每一条移除生命点的路径上被强制，
+各自传自己那个原始数字：
+
+| 路径 | 什么算 |
 |---|---|
 | `landDamage` | 攻击与法术伤害 alike、在法力盾之前 —— 被打了就是被打了，即便盾吃掉这一下 |
-| `tickBuffs`（一个 `dot`） | "hit by a spell which does damage"：你不能穿过一场 Rain of Fire 回血 —— 除一个**毒**（`nonLethal`：Slow Poison、Envenomed Spears、野怪的 `ACvs`、Poison Sting/Arrows、Orb of Venom），其 tick 从不取消它；送达毒的攻击仍取消 |
-| `spiritLinkSplit` | 被报给暴雪并[作为非 bug 驳回](https://us.forums.blizzard.com/en/warcraft3/t/critical-strike-cancels-non-combat-healing-via-spirit-link/36256) —— 对连着的英雄一次 crit 驱散连着的 Spirit Walker 的 salve |
-| `tickLightningShields` | 盾的光环伤害是伤害 |
-| `tickDevour` | 被消化就是被伤害 |
+| `tickBuffs`（一个 `dot`） | 每一口都是自己大小的法术 —— 除一个**毒**（`nonLethal`：Slow Poison、Envenomed Spears、野怪的 `ACvs`、Poison Sting/Arrows、Orb of Venom），其 tick 从不取消它；送达毒的攻击仍取消 |
+| `spiritLinkSplit` | 被报给暴雪并[作为非 bug 驳回](https://us.forums.blizzard.com/en/warcraft3/t/critical-strike-cancels-non-combat-healing-via-spirit-link/36256) —— 对连着的英雄一次 crit 结束连着的 Spirit Walker 的 salve |
+| `tickLightningShields` | 盾的那一口 |
+| `tickDevour` | 被消化 |
 
 `breakItemRegen` 是它的唯一实现。
 一次 Rejuvenation 的两半一起走
@@ -448,11 +444,13 @@ Rejuvenation and Replenishment
 | Goblin Night Scope | `AIuv` | `Ault` —— Ultravision | `u.sightNight` |
 | Gem of True Seeing | `Adt1` | `Adet` —— Detect | `u.detectRadius` |
 
-`Adet` 是"这一直是缺的那一半"的破绽：
-1.30.4 里没有单位列它、
-audit 称它 "a dead row kept for custom maps"，
-而没东西列它的原因
-是**物品**才是把它发出去的东西。
+`Adet` 既是 Gem 的行，
+也是 Sentry Ward 的
+（`[oeye] abilList` = `Adt1,Aeth`）。
+audit 多年来称它已死、
+`KNOWN_ABILITIES` 又把它漏掉，
+这就是为什么在 Items Lab 放下一个之前
+没有 Sentry Ward 侦测到任何东西。
 
 属性物品是两个 code、不是一个：`AIab`，以及 `Aamk` —— Attribute Bonus，
 那个英雄技能，同样三列 —— 地图可以把它放到一件物品上
@@ -1090,6 +1088,15 @@ Scroll of Healing 的组里）
 —— 命令卡所做的同样贴图交换、
 从不是一个染色。
 
+一个**脚本**的 `UnitUseItem*` 是例外：
+在一个被眩晕或睡着的英雄上它回答 true，
+而他一能行动物品就立刻被用掉，
+至于被 hex 或被暂停的，
+则被拒绝且忘掉
+（`holdItemWhileStunned`；
+1.30.4 客户端，
+`tools/items-lab` I 984–995 和 1024）。
+
 ## 商店是谁的
 
 一家商店服务
@@ -1287,6 +1294,19 @@ Test of Balance 的 Repair Pillar
 被付了钱、什么都不做。
 Sell 先于 pickup 是**我们的**。
 
+这次 SALE 是**商店**的事件
+（"Sells an item (from shop)"，
+`UI\WorldEditStrings.txt`）：
+它被记在商店所有者名下，
+且 `GetTriggerUnit` 是商店，
+`GetSellingUnit` 也是；
+英雄只有 `GetBuyingUnit`。
+Founders of the North 的 Great Chest
+在它唯一那件物品被取走后
+移除 `GetTriggerUnit()`，
+而当这回答的是买家时，
+它移除的是玩家的英雄。
+
 `ItemData.slk`
 在 1.31 长出一列
 `stackMax`
@@ -1480,6 +1500,38 @@ Allstars 的 "Send Item"
 其触发器搬
 `GetSpellTargetItem`
 所点名的东西。
+
+## Items Lab 定下的东西
+
+[Items Lab](../../tools/items-lab/README.md)
+在真实 1.30.4 客户端上
+和在 OpenWar3 里把每件物品都玩一遍、
+再比较两者。
+它的 "What it showed" 是在那里读出的规则清单；
+其中决定代码该放在哪儿的：
+
+* **Amulet of Spell Shield 是英雄上的一口时钟**
+  （`SimUnit.spellShieldCooldown`），
+  不是 buff、也不是物品的；
+  Rune of Shielding 才是 buff。
+  `consumeSpellShield` 在法术**落地**处被问：
+  瞄向的由 `applySpellEffect`、
+  链或溅射的则由 handler 逐具身体地问
+  （`SpellApi.shielded`）。
+* **True Sight 在抵达后半秒醒来**
+  （`DETECT_WAKE`），
+  并达到被借予携带者视野的任何人。
+* **召唤物站在一条螺旋上**，
+  绕着一个点、在施法者前方 200
+  或他所瞄准处
+  （`MapViewerScene.summonSpot`）。
+  没有扇形。
+* **一次把物品用空的使用**
+  先抬 USE、再抬 DROP；
+  一个 powerup 先抬 PICKUP、再抬 DROP。
+* **Wand of Neutralization 瞄出的驱散**
+  需要有东西可驱
+  （`targetRules.ts`、`dispellable`）。
 
 ## 三行需要贴近读的
 

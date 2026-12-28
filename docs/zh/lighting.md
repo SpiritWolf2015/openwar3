@@ -278,6 +278,25 @@ ambient 0.168, 0.168, 0.195），
 上游没有坡道测试，于是一条上坡的路在坡脚断掉、到坡顶才重新开始
 （Founders of the North）。由 `render-ramp-tile-test.cjs` 钉住。
 
+### 洞口也是一块悬崖格
+
+`war3map.doo` **第二个**列表里的 doodad
+（`YCr1`……、`YCc3`：
+一个洞穴入口、一座地牢的洞口）
+被嵌进悬崖、取代它自己的 tile
+（`ow3PlaceCliffDoodads`，viewer patch），
+于是它们是用模型画出来的地形。
+当作普通模型打光时，
+其中一个取了**单位**的灯、且没有战争迷雾：
+灰里立着一块亮方块
+（Founders of the North）。
+它的模型被标 `ow3Terrain`，
+`sd.frag` 随后逐 fragment 给它
+`cliffs.frag` 的墙面贴合、
+地形的昼夜光和迷雾掩码。
+`mapViewer.fogSpawnedInstances`
+出于同一理由不去碰它们。
+
 ## Glue 界面光照（议题 #105）
 
 主菜单和战役背景是 3D 场景，

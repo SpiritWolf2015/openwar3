@@ -63,15 +63,18 @@ Warcraft III 自己只有一个右键菜单：Battle.net 聊天室在名字上�
 |---|---|
 | 一张地图，在 Custom Game 与多人创建界面上（`src/ui/mapBrowser.ts`） | Open file location、Delete |
 | 一次回放，在 View Replay 上（`src/ui/fdfViewReplay.ts`） | Open file location、Delete |
+| 一个存档，在 Load Saved Game 和 F10 菜单的 Save、Load 面板里（`src/ui/saveMenu.ts`） | Open file location、Delete |
 
-各自能做什么取决于游戏怎么跑着（`src/assets/mapFiles.ts`、`ReplaySink.reveal`）：
+各自能做什么取决于游戏怎么跑着
+（`src/assets/mapFiles.ts`、`ReplaySink.reveal`、
+`SaveSink.reveal`）：
 
 | | Open file location | Delete |
 |---|---|---|
-| 桌面应用 | Electron 的 `shell.showItemInFolder`：Windows 上是选中该文件的资源管理器，Linux 上是文件管理器（`org.freedesktop.FileManager1`）。Linux 上会先把全屏游戏最小化，否则窗口开在它下面。 | 一张地图进系统回收站，没有回收站的地方就删除。一次回放被删除。 |
+| 桌面应用 | Electron 的 `shell.showItemInFolder`：Windows 上是选中该文件的资源管理器，Linux 上是文件管理器（`org.freedesktop.FileManager1`）。Linux 上会先把全屏游戏最小化，否则窗口开在它下面。 | 一张地图进系统回收站，没有回收站的地方就删除。一次回放或一个存档被删除。 |
 | `pnpm dev` | 同上，经开发服务器，仅对本机页面有效（`tools/shell-files.ts`） | 同上 |
-| Android | 地图的**文件夹**，在 Files 应用里（Android 无法指向单个文件）。不用于回放，它在应用私有存储里。 | 删除：被选中的文件夹背后没有回收站 |
-| 浏览器标签页 | 没有：页面打不开文件夹 | 一张地图，若文件夹是以写权限选中的。一次回放，从浏览器存储里 |
+| Android | 地图的**文件夹**，在 Files 应用里（Android 无法指向单个文件）。不用于回放或存档，它们在应用私有存储里。 | 删除：被选中的文件夹背后没有回收站 |
+| 浏览器标签页 | 没有：页面打不开文件夹 | 一张地图，若文件夹是以写权限选中的。一次回放或一个存档，从浏览器存储里 |
 
 页面点名一个文件，由外壳裁定它是否可被触碰：`mapOnDisk`
 （`electron/install.mjs`）只对安装自己 `Maps\` 下的

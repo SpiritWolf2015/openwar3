@@ -919,6 +919,18 @@ Test of Balance 用一个空名字
 
 ### 战役章节
 
+一个**没有脚本给过 AI** 的电脑仍会施法
+（`RtsController.seatIdleCasters`）：
+在 1.30.4 上它的 Blood Mage
+朝靠近的人扔 Storm Bolt、Silence 和 Sleep，
+并保持它那些友方自动施法开着，
+而 `StartMeleeAI` 从没被调过
+（`tools/abilities-lab` D、F、G）。
+我们的只是个施法者、别无其他：
+它不建造、不训练、不行军，
+且一局里后来入座的 AI 会取代它。
+客户端从它技能里挑哪些，只读了一部分。
+
 一个章节以同样方式给它的电脑入座：
 `StartCampaignAI(Player(1), "o03_blue.ai")`
 （RoC/TFT 章节的 30 个）

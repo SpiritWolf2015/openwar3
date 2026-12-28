@@ -324,6 +324,7 @@ warcraft3-hotkey-editor）。
   一个键是一个**字母**。
   玩家文件里已有的一个数字保持原样
   —— 只有编辑器拒绝写一个。
+  Esc 只留给 Cancel。
 * **tooltip 不被编辑。** 标题按游戏的画法
   显示 tooltip，
   而它镀金的字母自己跟着键走（`retip`）
@@ -347,6 +348,49 @@ warcraft3-hotkey-editor）。
   字节是 UTF-8，与游戏自己的文件一样；
   读取也接受一份 ANSI 文件
   （`src/vfs/gameText.ts`）。
+* **Set All to Grid**
+  （[`src/data/hotkeyEdits.ts`](../../src/data/hotkeyEdits.ts)）
+  把 Grid 那一档写成字母：
+  每个键变成它按钮所在格子的字母，
+  于是玩家可以从 grid 起步、再改单个键
+  （Cancel 在 Esc 上而不是 V）。
+  它替换掉玩家原有的每一个键，
+  所以像 Reset All 那样先问一次。
+  一个被**挪过**的按钮保住它的位置、
+  并取那个位置的字母。
+  它覆盖每一个既有键又有格子的段，
+  不只列出的 melee 卡，
+  而 Reset All 清掉的也是同一批。
+  一个字母没法跟着一个游戏自己挪动的按钮走，
+  因为两个会要同一个格子
+  （Grunt 和 Demolisher 在 0,0），
+  或因为它一个也不点名（Boots of Speed），
+  于是那些也拿到一个 `Buttonpos`
+  —— 格子和键从此总是一致。
+  两行共用一个库存键的，
+  是同一按钮的两种形态
+  （Head Hunter / Berserker），继续共用。
+  Destroyer Form（`[Aave]`）有格子没有键，
+  而顶着 Destroyer 的（`[ubsp]`），
+  于是两者被绑在一起。
+  只剩**一处**冲突：
+  在 Ancient of Wonders 上，
+  Uproot（每个 Ancient 的）和
+  Select User（每个商店的）
+  都要 3,2、于是都是 V，
+  而 Grid 那一档把 Select User 放在 C。
+  两行都没法为一栋建筑挪开：
+  Goblin Merchant 的卡没有空格子。
+* **Cancel 是四个段、一个按钮。**
+  `[CmdCancel]`、`[CmdCancelBuild]`、
+  `[CmdCancelTrain]` 和 `[CmdCancelRevive]`
+  被绑在一起，
+  否则瞄准时 Cancel 是 Esc、
+  训练队列上方却是 V。
+  Esc 可以为它、且只为它按下；
+  那把它的行从文件里拿掉，
+  Esc 本是库存键。
+  在一局里 Esc 也总是取消。
 * **保存经安装进来的那道门回去**
   （`PickedInstall.saveCustomKeys`）：
   浏览器选择器的目录句柄

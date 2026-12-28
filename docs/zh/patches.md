@@ -979,7 +979,7 @@ code 在 `KNOWN_ABILITIES` 里的技能生成
 | `AUa2` | Animate Dead (New) | 在 SLK 边界折到 `AUan` 上（`LATER_CODE_TWINS`）；保留技能是一个引擎条目 |
 | `Afra`→`Afrb` | Frost Attack (New) `Afrc` | 已实现（塔的代码直到 1.32.7、此后 Frost Breath 的） |
 | `Aakb` | Warsong Battle Drums v2 `AIwd`（物品 `war2`） | 已实现（Kodo 的 War Drums 光环，被带着） |
-| `AIvu` | Potion of Divinity v2 `AIvg`（物品 `pdi2`） | 已实现（无敌药水） |
+| `AIvu` | Potion of Divinity v2 `AIvg`（物品 `pdi2`） | 已做 —— 无敌药水；它们新的 DataA 是在此之上的法术免疫（`case "AIvu"`，tools/items-lab B 233） |
 | `Amgi` | Glaive Bounce Filter（Huntress） | 已实现 —— 一次弹跳既不**去**也不**从**的种类（`SimWorld.bounceFilter`） |
 | `Aatp` | Prioritize（Gargoyle，1.32.9） | 已实现 —— 一个自动施法 stance：除非另有指令否则飞行优先（`SimWorld.prioritizesAir`） |
 | `AIhu`、`Auuf` | Orb of Fire v2、Incite Unholy Frenzy | 未实现 —— 在 2.0.4 两者都不用 |

@@ -261,6 +261,27 @@ Storm Bolt、Firebolt 和 Bash
 一个 dummy 身上的友方 Unholy Frenzy
 就在光秃秃的雪上烧着。
 
+### 一个 EFFECT 对象也是一个 buff 行，且地图可以重画它
+
+`EfctID1` 点名一个 `[X….]` 行
+（Sentinel 的猫头鹰是 `[XEsn]`），
+而一张地图的 `war3map.w3h`
+在 buff 旁边也编辑这些行。
+`AbilityDef.effectId`
+留着一个技能所点名的行，
+`rebuffAbilities` 在地图编辑到位后
+再把美术读一遍。
+Founders of the North
+把 Sentinel 做成一把伐木斧、
+把猫头鹰重画成一根木头
+（`Substitute.mdx`），
+并用一个 `targs1` 点名 `tree` 的
+dummy 的 Devour Magic 把木头拿走：
+一个列出树的区域驱散
+把猫头鹰从栖木上取下来
+（`SimWorld.dispelTrees`），
+视野和画面一起。
+
 ### Carriers —— 持有者**骑着**的 buff 模型
 
 四个 buff 行把通常关系翻过来：
@@ -409,10 +430,14 @@ Death 末尾带一点小弹跳落地）
   持续 `[AUim] DataD` "Air Time"（1 s），
   且它穿 carrier；
   旁边那个普通眩晕
-  （Dur1 2 s、HeroDur1 1 s）
   穿该行的 `Targetart`
   （Storm Bolt 的星星）、
-  并在余下时间把单位按在地上。
+  并从**落地**起跑它的
+  Dur1 2 s（HeroDur1 1 s），
+  那也正是伤害到来之时。
+  在空中那单位碰不到，
+  而一个魔法免疫的从不被抬起
+  （`tools/abilities-lab` A 55、56）。
 - 没有预掷
   —— 抛掷就是整个动画
   —— 于是 Birth 动画**按速率**播放：
@@ -613,6 +638,25 @@ Chimaera 的闪电攻击和 Drains
 （drains 带 `SiphonManaLoop`）
 是一层为 channel 播放的 bed。
 
+一次施放播**一个**音效：
+该行那些模型里第一个带音效的。
+一个在其 buff 模型上另有第二个的，
+得自己去要。
+Slow 就是那样：
+`SlowCaster.mdx` 停着 `SNDXASLC`
+（SorceressCastAttack1.wav，施放音），
+而 `[Bslo]` 的 `slowtarget.mdx`
+停着 `SNDXASLO`
+（SlowTarget.wav，落在被减速的单位上），
+于是它的 handler 以 `soundOnly`
+发出那个被穿戴的模型：
+在目标处被听见、不再画一次
+（`soundWorn`，spells.ts）。
+Howl of Terror 是另一个：
+`[BNht]` 的 `HowlTarget.mdx`
+停着 Spirit Link 的 `SNDXASPL`，
+落在 howl 触到的每个单位上。
+
 一层 bed 绝不也是那次施放的音效。
 施放音效的最后猜测是"该 effect 文件夹里躺着的随便哪个 WAV"，
 而 Cloud 的文件夹里只有 `CloudOfFogLoop1.wav`，
@@ -723,6 +767,9 @@ channel 断时，
   （800，对一个 `Rng1` 600/500）
   是 **LEASH**，
   像施法射程那样船体对船体测量。
+  一个离开战场的靶子
+  （`vanished`：Mirror Image 的换位）
+  也把它断掉。
   一次 drain 是转移，
   方向取决于目标：
   从一个 **ENEMY**，
@@ -832,3 +879,42 @@ DotA 完成的配方是
 一张想让美术静默的地图
 导入一份去掉该事件的拷贝
 （DotA 附带两个 `…_NoSound.mdx`）。
+
+## 被生成的模型（`SPNx<id>`）
+
+一个名为 `SPNx<id>` 的动画事件
+把另一个模型放进世界：
+id 是 `Splats\SpawnData.slk` 的一行，
+该模型在事件节点所在处
+把自己的第一段 clip 播一遍，然后走
+（viewer patch 的 `handlers/mdx/eventobjectspn.js`）。
+**一个被生成的模型不再往下生成。**
+安装自带的生成模型里
+只有 `ImpaleTargetDust.mdx` 带这样一个事件，
+而它点名自己
+（`SPNxCLID`，966 ms 处）：
+每份拷贝都照办，
+一次 Impale 会永远扬起尘。
+在一帧长过那 966 ms 时，
+所有拷贝都在那一帧内被造出，
+页面耗尽内存、黑屏
+—— Kobold Kingdom v2.0，
+它的城镇每隔几秒播一次这尘，
+正好在一次挖掘结束的慢帧上
+（`tools/tests/render-spawn-event-test.cjs`）。
+一份完成的拷贝也会**离开**场景；
+只被隐藏的话，
+造过的每一份都在它的网格格里
+待上一整局。
+它在本帧的绘制列表造好**之后**才离开
+（`Scene.update` 先列出实例、
+再更新被发出的对象），
+于是场景在绘制前
+丢掉已离开它的东西
+（`ow3DropDetached`）：
+0.4.73 画了它、
+从 null 上读 `scene.camera`，
+并因屏幕上一团跑到头的血雾
+把整局永久冻住。
+在这里改东西要用 DRAW 调用来测，
+不能只测 `update`。

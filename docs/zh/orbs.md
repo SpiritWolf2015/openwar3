@@ -40,12 +40,18 @@ Frost Wyrm 的 Frost Attack
 5. 若多个法球在同一物品栏里，它们的**位置**决定哪个生效
 
 Liquipedia 没说*哪个*位置赢。
-具体答案来自一次玩家实测
-[r/warcraft3, "Do two orbs cancel each other's effect?"](https://old.reddit.com/r/warcraft3/comments/1ewa65h/do_two_orbs_cancel_each_others_effect/)：
-两个法球在槽 1 和 2，**槽 2** 那个开火；
-同一帖里另一条回复把它写成
-*"6 having the highest orb priority"*。
-所以**靠后的槽赢**。
+[Items Lab](../../tools/items-lab/README.md)
+在真实 1.30.4 客户端上说了：
+**最低槽**里的法球搭上那一击，
+原生法球的每一对组合都如此。
+是槽、不是新旧：
+把第一个法球丢下再捡回来，
+让它成了两者里较新的那个，
+它仍从自己的老口袋里赢。
+（[r/warcraft3](https://old.reddit.com/r/warcraft3/comments/1ewa65h/do_two_orbs_cancel_each_others_effect/)
+里一份玩家的报告说的相反，
+槽 2 压过槽 1，
+实验室出来之前我们一直照它做。）
 
 两个值得直说的后果，
 因为正是玩家搞错的那些：
@@ -158,6 +164,15 @@ Brewmaster 和 Gargoyle 同理
 | `AIpb` + `Apo2` | Orb of Venom | 伤害加成 + 毒 |
 | `AIsb` | Orb of Slow / of Lightning（TFT，`AIll`）/ of Darkness（`AIdf`） | 一次**概率**去跑一个 "Effect Ability" |
 
+一个毒行点名**两个** buff
+（`Bspo,Bssd`、`Bpoi,Bpsd`），
+"(Non-stacking)" 和 "(Stacking)"，
+两者共用一份美术：
+一枚导弹落第一个、一次近战挥击落第二个，
+而 Poison Arrows 总落第二个
+（`applyPoison`；1.30.4 客户端，
+`tools/items-lab` E 534、H 740–847）。
+
 那张表里有两种形状值得说清。
 
 **一件物品的法球可以有两半。**
@@ -191,7 +206,10 @@ Orb of Venom 的 `abilList` 是 `AIpb,Apo2`
 
 * **通用 Slowed buff（`Bfro`）**
   —— 由 Frost Nova、Frost Armor 的寒意、
-  Frost Attack、Frost Breath 和 Orb of Frost 共用。
+  Frost Attack、Frost Breath
+  （它把自己 splash 触到的一切都冻上，
+  不只是被瞄准的那个单位）
+  和 Orb of Frost 共用。
   那些行没有一个带量级
   （`AIob` 的 Data 列只有伤害、别无其他；
   `Afra`/`Afrb` 的是空的），

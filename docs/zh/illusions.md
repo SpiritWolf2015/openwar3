@@ -90,7 +90,7 @@
 | 不能施法 | `issueCast` | 给触发器/热键/自动施法的兜底。命令卡只显示它的被动（`pushAbilityButtons`，下面 *命令卡* 一节）—— 静默拒绝的技能读起来像 bug。 |
 | 不能捡物品 | `pickUpItem` | 每条进来的路（走过、右键、触发器的 `UnitAddItem`）都汇到那一道门。 |
 | 不是商店顾客 | `isPatron` | 一次购买**不**经 `pickUpItem` —— `purchaseItem` 直接写进买家的物品栏 —— 于是副本曾是个完美的购物者：金币离开钱袋、药水进了一具不能喝、且 60 秒后 pop 的身体。一个谓词，因为有五个调用方问它（顾客名单、Select User 及其重新校验、采纳 pass、购买），而一个提供买家随后又拒绝的商店是同一个 bug 两遍。 |
-| pop 而死 | `kill` → `unsummon` | 幻象从不播死亡动画：它被 `unsummonArt`（buff 的 `Specialart`）取代。无尸体、无 XP —— 它从来只是一幅画。 |
+| pop 而死 | `kill` → `unsummon` | 幻象从不播死亡动画：它被 `unsummonArt`（buff 的 `Specialart`）取代。无尸体、无 XP —— 它从来只是一幅画。一个脚本仍会为它听到 EVENT_UNIT_DEATH，与每个被 unsummon 的身体一样（`tools/items-lab`）。 |
 | 60 s 到期 | `summonLeft` → `unsummon` | 与 pop 同一条路径。 |
 
 ## 不对称（要紧的部分）

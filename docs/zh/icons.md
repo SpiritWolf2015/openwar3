@@ -119,12 +119,17 @@ Critical Strike 是 3.4 对 27.8。
 命令卡画 `iconAt(def, level)`。
 一次设置美术的地图对象编辑只替换 `icon`，
 此后 `icon` 胜出。
-等级本身来自 `rlev`，即把一项技能的等级
-设为研究等级的升级效果
+等级本身来自 `rlev`，
+即抬高一项技能等级的升级效果
 （`[Rhlh] effect2=rlev code2=Ahlh`，
-`SimWorld.sumUpgradeBonuses`）：
+`SimWorld.sumUpgradeBonuses`）。
+一个徽章 `Requires` 它自己的研究，
+于是从零起步：
 Improved Lumber Harvesting 显示第一个图标，
 Advanced 显示第二个。
+一个单位**本已有**的技能从 1 起步
+（Skeletal Mastery 的 Raise Dead、
+Upgrade Pulverize）。
 
 ## 最后的兜底
 

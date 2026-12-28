@@ -22,6 +22,7 @@
 | [`src/jass/interpreter.ts`](../../src/jass/interpreter.ts) 的 `Trace`、`captureThreads`、`restoreThreads` | 脚本睡眠中的线程，作为数据 |
 | `MapViewerScene.captureSave` / `applySave` / `captureScene` | 场景那一半 |
 | [`src/ui/escMenu.ts`](../../src/ui/escMenu.ts) | F10 Save / Load 面板（`EscMenuSaveGamePanel.fdf`） |
+| [`src/ui/saveMenu.ts`](../../src/ui/saveMenu.ts) | 一个存档的右键菜单，在两份列表上：Open file location、Delete |
 
 ## 存档是对局的记忆，不是回放
 
