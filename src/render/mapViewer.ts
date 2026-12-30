@@ -27,7 +27,7 @@ import { destructibleUnitDef } from "../data/units";
 import { destructableLifeDead } from "../data/life";
 import { PathingGrid, parseWpm, footprintCells, PATHING_CELL, BUILD_CELL, BUILD_CELL_CELLS, type PathDomain } from "../sim/pathing";
 import { AllianceType } from "../sim/alliances";
-import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type RallyKind, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
+import { ENGINE_START_TOD, summonsBuildings, castCostOf, cooldownOf, flareLit, switchesOff, isOffField, shelfOf, CARRIED_ONTO_SHEET, TRAIN_REACH, moveDomain, type Alert, type EffectAnim, type ShopResult, type ShopStock, type SimUnit, type SimWorld, type SimAbility } from "../sim/world";
 import { stampFootprints, stampFootprint, unstampFootprint, decodePathTex, footprintBuildable, footprintCellsAt, footprintRadius, quarterTurns, rotateFootprint, type Footprint, type PlacedFootprint } from "../sim/destructibles";
 import { parseMapUnits, GOLD_MINE_ID, START_LOCATION_ID } from "../world/mapUnits";
 import { frameModel, loadMapScript, questItemsBox, resourceReadouts, restoreFrames, savedFrames, type SavedFrames, scriptMinimapIcons, stockLayout, type FrameModel, type MapScriptEngine } from "../jass/index";
@@ -39,6 +39,8 @@ import type { LoadableSave, SavedScene, SavedScriptDestructible } from "../game/
 import type { ReplayKeyframes } from "../game/replayKeyframes";
 import { saveFileName, saveSink } from "../game/save/saveSink";
 import { mapDataSink } from "../game/mapDataSink";
+import { keepGameCache } from "../data/gameCache";
+import { ScreenPlayer, ScreenRecorder, type ScreenCall, type ScreenTables } from "../rules/screenRelay";
 import { PreloadDisk, mapDataText } from "../game/preloadFiles";
 import { mintedOrders, restoreMintedOrders } from "../jass/orders";
 import { jStr, JNULL, type JassValue } from "../jass/values";
@@ -64,9 +66,9 @@ import { WeatherOverlay } from "./weather";
 import { loadWeatherRegistry, type WeatherRegistry } from "../data/weather";
 import { DebugColliders, OverlayLayer, COLLIDER_COLORS, FLOATS_PER_VERT, type ColliderBatch } from "./debugColliders";
 import { FogState, VISION_CELL, type VisionMap } from "../sim/vision";
-import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type RtsHost, type SelectionInfo, type PlacedRef } from "../game/rts";
+import { RtsController, ILLUSION_TINT, RAISED_TINT, type CheatKind, type HandHeld, type RtsHost, type SelectionInfo, type PlacedRef, type UnitRoutes } from "../game/rts";
 import type { Instance as RtsInstance } from "../game/rts";
-import type { MatchLinkSetup } from "../game/matchLink";
+import type { MatchLinkSetup, RulesHere, RulesPort } from "../game/matchLink";
 import { MapScreens, MapScreenView } from "../game/mapScreen";
 import type { ScoreRow, ScoreTable } from "../game/scoreTable";
 import { newUnitSnapshots, unitSnapshot, unitSnapshots, worldWriterNames } from "../game/jassHooks";
@@ -116,10 +118,11 @@ import { MELEE_NORMAL as MELEE_AI_NORMAL } from "../ai/ids";
 import { DEFAULT_GAME_SPEED, gameSpeedLabel, gameSpeedRate, type GameSpeed } from "../data/gameSpeed";
 import { MatchLog, type LogSeat } from "../game/matchLog";
 import { matchLogSink } from "../game/matchLogSink";
-import { CHECK_EVERY, Phase, ReplayPlayer, ReplayRecorder, encodeReplay, fnv64, readReplayHeader, type ReplayEnding, type ReplayEvent, type ReplayHeader, type ReplayView } from "../game/replay";
+import { CHECK_SECONDS, Phase, ReplayPlayer, ReplayRecorder, encodeReplay, fnv64, readReplayHeader, type ReplayEnding, type ReplayEvent, type ReplayHeader, type ReplayView } from "../game/replay";
 import type { ReplayControls } from "../ui/replayPanel";
 import { diffDumps, stateDump, stateHash } from "../game/replayHash";
-import { STATE_EVERY, StateTracker } from "../game/replayState";
+import { STATE_SECONDS, StateTracker } from "../game/replayState";
+import { CLIENT_HZ, MATCH_HZ, stepSeconds } from "../game/simRate";
 import { InputTracker, isInputSample, type InputSample } from "../game/inputTrack";
 import { commandSource, cursorPermille, selectionSource, watchInputSource } from "../ui/inputSource";
 import { hotkeyMode } from "../data/hotkeys";
@@ -178,6 +181,7 @@ import { animPropsFor, buildAnimSet } from "./unitAnims";
 import { OBSERVER_NAME, observerBase, type Controller, type MeleeConfig, type SlotConfig } from "../ui/lobby";
 import { MetricsOverlay, metricCommand } from "../ui/metrics";
 import { cursorImageValue, cursorPx, cursorValue } from "../ui/cursor";
+import { PointerCursor, pointerCursorFor } from "../ui/pointerCursor";
 import { perfLog } from "../dev/perfLog";
 /** package.json's version, as the main menu prints it (vite.config.ts). */
 declare const __OW3_VERSION__: string;
@@ -192,9 +196,8 @@ import { ZOOM_MIN_DISTANCE, zoomMax, zoomSteps } from "./zoomRange";
 import { solveTouchCamera, touchRay, type TouchLens } from "./touchCamera";
 import { centreGamepadCursor, gamepadPan, setGamepadHost } from "../ui/gamepad";
 import { touchControlsOn } from "../ui/touchControls";
-import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, SIM_HZ_MOBILE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
+import { DORMANT_STRIDE, DYNAMIC_STRIDE, GRID_CELL, HIDDEN_STRIDE, STATIC_STRIDE, mobilePerf, perfFlag } from "./mobilePerf";
 import { installGlStateCache } from "./glStateCache";
-import { setMouseConfine } from "../ui/mouseConfine";
 import { TerrainCull } from "./terrainCull";
 import { installCellHeights, terrainZRange } from "./cellCull";
 import type { PickVolume } from "./modelCollision";
@@ -282,18 +285,6 @@ const BASE_FILES = [
   "Units\\UnitMetaData.slk",
 ];
 
-/**
- * The simulation's fixed rate.
- *
- * 60 Hz, not a lower rate, because the visual sync loop (game/rts.ts `tick`) pushes sim
- * positions straight onto the model instances — there is no render interpolation between
- * sim steps, so the sim rate IS the animation rate, and anything below display refresh
- * shows as judder. Decoupling those (interpolate the sync loop, then drop to 20–30 Hz as
- * the original's net rate did) is a worthwhile follow-up and would cut sim CPU per match,
- * which matters once one machine hosts several.
- *
- * 16.7 ms also sits well inside the ≤50 ms window the movement/collision code is tuned for.
- */
 /** How far from a spot a placed doodad may stand and still be "the doodad at that spot"
  *  (`nearestDoodadWidget`) — ours, under one terrain cell, and the cell size of its hash. */
 const DOODAD_REACH = 96;
@@ -322,8 +313,6 @@ function greyMissingTexture(viewer: object): void {
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
-const SIM_HZ = 60;
-const SIM_DT = 1 / SIM_HZ;
 
 /** common.j `EVENT_GAME_LOADED = ConvertGameEvent(256)`, `EVENT_GAME_SAVE = ConvertGameEvent(259)`. */
 const EVENT_GAME_LOADED = 256;
@@ -336,7 +325,7 @@ const SIM_RENDER_QUEUES = new Set([
   "hits", "chops", "treeHits", "attackSwings", "spawnedProjectiles", "removedProjectiles", "projectileImpacts",
   "spellEffects", "spellSplats", "spellLightnings", "spellLightningStops", "castStarts", "castFires", "combatTexts",
   "refusals", "levelUps", "alerts", "powerupPickups", "itemSpawns", "itemRemovals", "deaths", "removals", "felled",
-  "depleted", "morphs", "attackReveals", "deathReveals", "itemReveals", "researchCompletions", "buildCompletions",
+  "depleted", "morphs", "attackReveals", "deathReveals", "itemReveals", "researchCompletions", "buildCompletions", "upgradeCompletions", "trainedNotices",
   "foodStalls", "mirrorMissiles", "addedMines", "deadStructures", "possessed",
 ]);
 const EVENT_GAME_SAVE = 259;
@@ -344,6 +333,8 @@ const EVENT_GAME_SAVE = 259;
  *  long stall (tab-switch, GC) queues more work than the next frame can retire, which
  *  queues still more — the classic spiral of death. */
 const MAX_STEPS_PER_FRAME = 5;
+/** …and the same stretch of game time for a sim that steps less often (`simHz`), never under 3. */
+const maxStepsAt = (hz: number): number => Math.max(3, Math.ceil((MAX_STEPS_PER_FRAME * hz) / CLIENT_HZ));
 
 /**
  * The ESC-skip fade, in SECONDS of game time — out, a beat at black while the skip lands, and
@@ -366,7 +357,7 @@ const PAD_PAN_SCALE = 0.75;
 /** A match seed for a game nobody specified one for (single player). Math.random is fine
  *  HERE and nowhere near the sim: this picks the seed, it doesn't roll off it. The Park-
  *  Miller LCG the sim uses wants a positive int below 2^31-1. */
-function randomSeed(): number {
+export function randomSeed(): number {
   return 1 + Math.floor(Math.random() * 2147483645);
 }
 
@@ -599,6 +590,11 @@ const SPELL_SOUND_FALLBACK: Record<string, string> = {
 //   BlinkCaster.mdx  → BlinkBirth1.wav    (departure, at the wind-up)
 //   BlinkTarget.mdx  → BlinkArrival1.wav  (arrival, here)
 const SPELL_SOUND_ART: Record<string, (d: AbilityDef) => string[]> = {
+  // Life Drain and Siphon Mana are one code, and the art the chain would try is the first of the
+  // row's nine buffs, which neither of them wears. A MANA drain opens with the event on the model
+  // its caster does wear (ManaDrainCaster.mdx: SNDXAHDR → SiphonMana.wav); the life one's models
+  // carry none, so all of it is its hum (updateBeamLoops).
+  AHdr: (d) => ((d.levelData[0]?.data[1] ?? 0) > 0 ? ["Abilities\\Spells\\Other\\Drain\\ManaDrainCaster.mdx"] : []),
   AOmi: (d) => [d.specialArt],
   AEbl: (d) => [d.areaArt],
   // Starfall: the cast's sound is the SNDXAESF event on its effect object's model
@@ -697,6 +693,14 @@ const MAP_CONTROL_FOR: Record<Controller, number> = {
 /** Fill a commandstrings row's printf slots left to right ("%s the %s (level %d) has
  *  fallen."). The engine's own strings are C format strings; a missing argument leaves the
  *  slot empty rather than printing "%s" at the player. */
+/** What blizzard.j says of a player whose game is over: the GlobalStrings.fdf rows it hands to
+ *  DisplayTimedTextFromPlayer, which fills the `%s` with the player's name. */
+const FATE_LINES: ReadonlyArray<readonly [string, string]> = [
+  ["PLAYER_VICTORIOUS", "%s was victorious."],
+  ["PLAYER_LEFT_GAME", "%s has left the game."],
+  ["PLAYER_DEFEATED", "%s was defeated."],
+];
+
 function fillSlots(text: string, args: Array<string | number>): string {
   let i = 0;
   return text.replace(/%[sd]/g, () => String(args[i++] ?? ""));
@@ -1882,14 +1886,13 @@ export class MapViewerScene {
   /** Ticks elapsed since the match began. THE match clock — the number a multiplayer
    *  command is stamped with and a snapshot is taken at (docs/multiplayer.md). */
   private simTick = 0;
-  /** The fixed step this match runs at: SIM_HZ, or a phone's 20 (render/mobilePerf.ts
-   *  `SIM_HZ_MOBILE`) in a game of its own — never a networked one or a replay recorded at
-   *  60 — and a replay plays at the rate it was recorded at (`ReplayHeader.simHz`). */
-  private simHz = SIM_HZ;
-  private simDt = SIM_DT;
+  /** The steps a second this match runs at (game/simRate.ts): MATCH_HZ, a LAN client's CLIENT_HZ,
+   *  or the rate a replay was recorded at (`ReplayHeader.simHz`). */
+  private simHz = MATCH_HZ;
+  private simDt = stepSeconds(MATCH_HZ);
   /** Where along the last three finished steps this frame is drawn (0 the oldest, 2 the newest),
    *  when the sim steps slower than the screen — bodies and missiles alike
-   *  (RtsController.interpolate, updateProjectiles); 2 at SIM_HZ, which draws the step it ran. */
+   *  (RtsController.interpolate, updateProjectiles); 2 at CLIENT_HZ, which draws the step it ran. */
   private lerpAlpha = 2;
   /** …a missile's last two step positions, for the same (updateProjectiles). */
   private projectileLerp = new Map<number, { tick: number; p: [Float32Array, Float32Array, Float32Array] }>();
@@ -2215,9 +2218,12 @@ export class MapViewerScene {
   private readonly voiceTags = new VoiceLabels();
   private followVel: [number, number] = [0, 0]; // that follow's spring velocity, world units/s
   /** GAME milliseconds the PREVIOUS frame's `advanceSim` actually retired (0, one or two
-   *  SIM_DT steps, and 0 while paused). The follow moves on this clock rather than the render
+   *  simDt steps, and 0 while paused). The follow moves on this clock rather than the render
    *  one — see `followHeld`. */
   private lastSimStep = 0;
+  /** GAME time this frame moves the drawn bodies on by, ms: they glide between the steps, so the
+   *  frame's own length at the game speed; 0 while the world stands. */
+  private drawnStep = 0;
   /** Which page of the command card is up. `book:<id>` is a SPELLBOOK's page — the abilities
    *  the `Aspb` ability with that id holds (SimAbility.book). */
   private cardPage: "root" | "build" | "learn" | `book:${string}` = "root";
@@ -2315,7 +2321,8 @@ export class MapViewerScene {
   private lightning: LightningOverlay | null = null;
   /** The engine ids a script's `lightning` handles carry (docs/map-compatibility.md pass 10). */
   private nextScriptBoltId = 1;
-  private rallyFlag: SpawnInstance | null = null; // shown at the selected building's rally
+  private rallyFlagModel: SpawnModel | null = null; // shown at the selected building's rally, pooled below
+  private rallyFlags: SpawnInstance[] = []; // pool: one per flag of its route
   private queueFlagModel: SpawnModel | null = null; // the (smaller) waypoint flag, pooled below
   private queueFlags: SpawnInstance[] = []; // pool: small flags at queued-order positions
   private selectBoxEl: HTMLDivElement | null = null;
@@ -2330,8 +2337,12 @@ export class MapViewerScene {
   private reticleImgs = new Map<string, HTMLCanvasElement>(); // tinted WC3 reticle by colour key
   private handImgs = new Map<string, HTMLCanvasElement>(); // tinted race hand cursor by colour key
   private overlayCursors = new Map<string, string>(); // `cursor:` values by kind:colour:pulse frame
-  private reticleCursorRule = ""; // the value --ow3-reticle-cursor holds on <body> now (see updateReticle)
-  private handCursorRule = ""; // the value --ow3-hand-cursor holds on the map canvas now (see updateReticle)
+  private cursorBytes: Uint8Array | null = null; // the file `overlayCursors` were baked from
+  private cursorBake = 0; // the bake running now (bakeOverlayCursors); a new one retires it
+  private readonly pointerCursor = new PointerCursor(); // the cursor worn under the pointer (syncPointerCursor)
+  private pointerEl: Element | null = null; // what the pointer is over (pointerElement)
+  private armedCursor = ""; // the armed order's resting reticle, screen-wide (see updateReticle)
+  private mapCursor = ""; // the tinted hand or reticle, over the map alone (see updateReticle)
   private scrollStripUrl = ""; // the three "Scroll *" frames laid side by side (see applyRaceCursor)
   private lastMouse = { x: 0, y: 0 };
   // Transient harvest-/attack-order ring flashes: a colour + lifetime; the ring itself
@@ -2712,7 +2723,8 @@ export class MapViewerScene {
     this.rts = null;
     this.dayNight = null;
     this.lastMarkerScanCount = -1;
-    this.rallyFlag = null;
+    this.rallyFlagModel = null;
+    this.rallyFlags = [];
     this.queueFlagModel = null;
     this.queueFlags = [];
 
@@ -2802,7 +2814,7 @@ export class MapViewerScene {
       this.mapDisplayName = ""; // a nameless log is a poorer log, not a failed boot
     }
     const minimapBytes = minimapPicture(archive);
-    this.minimap = minimapBytes ? blpToCanvas(minimapBytes) : null;
+    this.minimap = minimapBytes && !this.headless ? blpToCanvas(minimapBytes) : null;
     this.minimapTerrainPath = "";
     const w3e = archive.rawBytes("war3map.w3e");
     const wpm = archive.rawBytes("war3map.wpm");
@@ -2834,6 +2846,7 @@ export class MapViewerScene {
       // h04T.blp` on the ground for every unit a barracks offers), and a map may replace a
       // stock splat as it may any texture.
       const splatLoader = (p: string) => {
+        if (this.headless) return null; // nobody sees it, and a map's own picture takes long to read
         const own = archive.rawBytes(p.replace(/\//g, "\\"));
         if (own) return blpToCanvas(own);
         const art = tilesetArt(p, terrain.tileset);
@@ -3010,7 +3023,11 @@ export class MapViewerScene {
     if (d.isTree || !d.selectable || d.life <= 0) return;
     if (!MapViewerScene.ATTACKABLE_TARG.has(d.targType)) return;
     const def = this.destDefFor(d);
-    const simId = rts.addDestructible(def, d.x, d.y, d.angle, d.life);
+    // Beside a rules thread the body is the thread's: known by its number, and here with the next
+    // look at the world.
+    if (this.destLink && !this.destLink[0]) return;
+    const simId = this.destLink?.[0] ?? rts.addDestructible(def, d.x, d.y, d.angle, d.life);
+    if (this.destLink && !rts.simWorld.units.has(simId)) this.destAwaitingRecord.add(simId);
     this.destSimIds.set(simId, d.id);
     this.destSimByDoo.set(d.id, simId);
     this.destAwaitingBody.add(simId);
@@ -3224,6 +3241,8 @@ export class MapViewerScene {
 
   /** Destructibles still waiting for the doodad pass to build their model. */
   private destAwaitingBody = new Set<number>();
+  /** …and those whose record the rules thread has yet to send. */
+  private destAwaitingRecord = new Set<number>();
 
   /**
    * Hand each destructible the doodad widget the viewer drew for it.
@@ -3270,6 +3289,10 @@ export class MapViewerScene {
     this.bodyDestructibles();
     for (const [simId, destId] of this.destSimIds) {
       const u = this.rts.simWorld.units.get(simId);
+      if (this.destAwaitingRecord.size && this.destAwaitingRecord.has(simId)) {
+        if (!u) continue;
+        this.destAwaitingRecord.delete(simId);
+      }
       if (u && u.hp > 0) {
         // The record is what GetDestructableLife reads and what the .doo/`w3d` world calls
         // life, so damage dealt in the sim has to land there too.
@@ -3678,10 +3701,10 @@ export class MapViewerScene {
     // set however the match was locked.
     const playback = config.replay ?? null;
     this.replayPlayback = playback ? new ReplayPlayer(playback) : null;
-    // The step rate: a replay's own, else a phone's 20 Hz (a LAN match puts it back to SIM_HZ
-    // in attachMatchLink — its machines must agree), else SIM_HZ.
-    this.simHz = playback ? playback.header.simHz ?? SIM_HZ : mobilePerf() ? SIM_HZ_MOBILE : SIM_HZ;
-    this.simDt = 1 / this.simHz;
+    // The step rate: a replay's own, else MATCH_HZ (a LAN client puts its own to CLIENT_HZ in
+    // attachMatchLink). `?dev&simhz=60` runs a match at another one, to compare the two.
+    this.simHz = playback ? playback.header.simHz ?? CLIENT_HZ : MapViewerScene.devHz ?? MATCH_HZ;
+    this.simDt = stepSeconds(this.simHz);
     this.replayRecorder = null;
     this.replayTick0 = this.simTick;
     this.replayDiverged = null;
@@ -3930,10 +3953,10 @@ export class MapViewerScene {
     // Nothing to name the map by (a dev boot with no start, a test page), a mission (a chapter
     // is not a game off a list, and WC3 keeps no replay of one either), or a build with nowhere
     // to put the file: nothing records. A LAN CLIENT stops it again in `attachMatchLink`.
-    if (!this.replayMap || config.campaign || !replaySink()) return;
+    if (!this.replayMap || config.campaign || !(this.rulesHere || replaySink())) return;
     // …nor a phone's own game, whose steps run in slices (`slicing`): an input that lands between
     // two of them has no place in a step a replay could put it back at.
-    if (this.simHz !== SIM_HZ && mobilePerf()) return;
+    if (mobilePerf()) return;
     const header: ReplayHeader = {
       format: 1,
       version: __OW3_VERSION__,
@@ -3946,6 +3969,7 @@ export class MapViewerScene {
       // set on a seat that was Random, which is what the watcher's HUD prints.
       config: {
         ...config,
+        ...(this.rulesHere ? { localPlayer: this.pageSeat, observer: undefined } : {}),
         seed,
         replay: undefined,
         slots: config.slots.map((s) => ({ ...s, race: races.get(s.id) ?? s.race, random: s.random || s.race === "random" })),
@@ -3966,9 +3990,9 @@ export class MapViewerScene {
           // when the match turns out to be MULTIPLAYER — the wire attaches after this header is
           // made (`attachMatchLink`) — since only a multiplayer replay goes to the collection.
         })),
-      localPlayer: this.localPlayer,
-      observer: this.observer,
-      ...(this.simHz !== SIM_HZ ? { simHz: this.simHz } : {}),
+      localPlayer: this.rulesHere ? this.pageSeat : this.localPlayer,
+      observer: this.observer && !this.rulesHere,
+      simHz: this.simHz,
       edition: isRoc() ? "roc" : "tft",
       patch: patchLevel(),
     };
@@ -3999,6 +4023,7 @@ export class MapViewerScene {
     if (!play) return null;
     return {
       version: play.replay.header.version,
+      hz: this.simHz,
       state: () => ({
         tick: this.simTick - this.replayTick0,
         total: play.lastTick,
@@ -4055,7 +4080,7 @@ export class MapViewerScene {
    *  there: the steps a race covers in about the time a load takes. Ours, measured — a load
    *  is 100–130 ms and a race ~800 steps a second, both on a niced headless SwiftShader run of
    *  a 6:35 one-on-one — and rounded well up, since a jump that saves nothing is a hitch. */
-  private static readonly KEYFRAME_JUMP_MIN = 5 * SIM_HZ;
+  private static readonly KEYFRAME_JUMP_MIN = 300;
 
   /** Why a keyframe cannot be loaded over the match being watched, or null if it can. Each
    *  reason is something the load would have to UNDO and has no way to: a script's own
@@ -4250,7 +4275,7 @@ export class MapViewerScene {
   }
 
   /**
-   * The end of one step, for the replay: a STATE CHECK every `CHECK_EVERY` steps — taken while
+   * The end of one step, for the replay: a STATE CHECK every `CHECK_SECONDS` — taken while
    * recording, compared while watching — and, while recording a person's match, a sample of
    * their camera (six times a second; not an input, see game/replay.ts).
    */
@@ -4264,7 +4289,7 @@ export class MapViewerScene {
       this.replayPaused = true;
       if (this.replaySeekTo !== null) this.endReplaySeek();
     }
-    if (t % MapViewerScene.replayCheckEvery === 0) {
+    if (t % (MapViewerScene.devCheckEvery ?? CHECK_SECONDS * this.simHz) === 0) {
       // A DEV recording keeps the state behind each check too, so a parted playback can say
       // what parted (game/replayHash.ts `diffDumps`).
       if (this.replayRecorder) this.replayRecorder.check(t, stateHash(rts.simWorld), import.meta.env.DEV ? stateDump(rts.simWorld) : undefined);
@@ -4278,7 +4303,7 @@ export class MapViewerScene {
       }
     }
     if (this.replayPlayback && this.replayKeyframes?.due(t)) this.replayKeyframe(t);
-    if (this.replayRecorder && this.replayStates && t % STATE_EVERY === 0) {
+    if (this.replayRecorder && this.replayStates && t % (STATE_SECONDS * this.simHz) === 0) {
       const seats = this.replaySeatIds;
       this.replayRecorder.state(this.replayStates.sample(rts.simWorld, t, {
         seenBy: (u) => rts.seenByMask(u.id, seats),
@@ -4330,7 +4355,7 @@ export class MapViewerScene {
     const client = rts.frozenClient;
     if (!client && !this.replayRecorder) return; // nothing is recording this match
     watchInputSource();
-    // A client has no step count of its own: the host's game clock, at 60 steps a second.
+    // A client has no step count of its own: the host's game clock, at CLIENT_HZ (takeInputs).
     const clock = client ? (): number => Math.round(rts.matchSeconds() * this.simHz) : (): number => this.simTick - this.replayTick0;
     const tracker = (this.inputTracker = new InputTracker(clock));
     rts.onGroup = (op, key, ids) => tracker.group(op, key, ids);
@@ -4382,18 +4407,21 @@ export class MapViewerScene {
     const good: InputSample[] = [];
     for (const s of samples) {
       if (!isInputSample(s)) continue;
-      s[1] = Math.max(0, Math.min(now, Math.round(s[1])));
+      s[1] = Math.max(0, Math.min(now, Math.round((s[1] * this.simHz) / CLIENT_HZ))); // a client counts in its own steps
       good.push(s);
     }
     rec.inputs(player, scheme, good);
   }
 
-  /** How often a state check is taken — `CHECK_EVERY`, or under `?dev&replaycheck=N` every N
-   *  steps, to find the very step a playback parts at (both runs must use the same N). */
-  private static readonly replayCheckEvery: number = (() => {
-    const n = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get("replaycheck")) : 0;
-    return n > 0 ? Math.floor(n) : CHECK_EVERY;
-  })();
+  private static devNumber(name: string): number | null {
+    const n = import.meta.env.DEV ? Math.floor(Number(new URLSearchParams(location.search).get(name))) : 0;
+    return n > 0 ? n : null;
+  }
+  /** `?dev&replaycheck=N`: a state check every N steps rather than every `CHECK_SECONDS`, to find
+   *  the very step a playback parts at (both runs must use the same N). */
+  private static readonly devCheckEvery = MapViewerScene.devNumber("replaycheck");
+  /** `?dev&simhz=N`: a match of our own at N steps a second. */
+  private static readonly devHz = MapViewerScene.devNumber("simhz");
 
   // --- saved games (issue #159, docs/save-games.md) -----------------------------------------------
   //
@@ -4433,9 +4461,13 @@ export class MapViewerScene {
   private pendingScriptLevel: string | null = null;
   /** The saves on disk, lowercased — what `SaveGameExists` answers from (it cannot wait on a
    *  disk), refreshed at the start of the match and after every save. */
-  private knownSaves = new Set<string>();
+  knownSaves = new Set<string>();
   private refreshKnownSaves(): void {
-    void saveSink().list().then((all) => (this.knownSaves = new Set(all.map((f) => f.name.toLowerCase())))).catch(() => undefined);
+    if (this.rulesHere) return; // the page says (rulesAsked "saves")
+    void saveSink().list().then((all) => {
+      this.knownSaves = new Set(all.map((f) => f.name.toLowerCase()));
+      if (this.rules) this.askRules("saves", [...this.knownSaves]);
+    }).catch(() => undefined);
   }
 
   /** Carry out the script's save or load request: EVENT_GAME_SAVE first — the map's own
@@ -4445,12 +4477,15 @@ export class MapViewerScene {
     const load = this.pendingScriptLoad;
     this.pendingScriptSave = this.pendingScriptLoad = null;
     if (save !== null && this.onSaveGame && !this.saveRefusal()) {
-      const rt = this.mapScript?.interp.rt;
-      if (rt) {
-        const responses = new Map([["SaveBasicFilename", jStr(saveFileName(save).replace(/\.o3s$/i, ""))]]);
-        this.mapScript?.interp.fireEvent("gameEvent", responses, (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_SAVE);
+      if (this.rules) this.askRules("saving", save);
+      else this.raiseGameSave(save);
+      const saved = this.onSaveGame(save).then(() => this.refreshKnownSaves(), (err) => console.warn("[save] the script's SaveGame failed:", err));
+      // The match is on the rules thread, and may not go before it has answered.
+      const next = this.pendingScriptLevel;
+      if (this.rules && next !== null) {
+        this.pendingScriptLevel = null;
+        return void saved.then(() => this.leaveForLevel(next));
       }
-      void this.onSaveGame(save).then(() => this.refreshKnownSaves(), (err) => console.warn("[save] the script's SaveGame failed:", err));
     }
     if (load !== null) this.onLoadGame?.(load);
     // The save above was CAPTURED synchronously (saveCurrentGame takes the picture before its
@@ -4458,6 +4493,13 @@ export class MapViewerScene {
     const level = this.pendingScriptLevel;
     this.pendingScriptLevel = null;
     if (level !== null) this.leaveForLevel(level);
+  }
+
+  private raiseGameSave(name: string): void {
+    const rt = this.mapScript?.interp.rt;
+    if (!rt) return;
+    const responses = new Map([["SaveBasicFilename", jStr(saveFileName(name).replace(/\.o3s$/i, ""))]]);
+    this.mapScript?.interp.fireEvent("gameEvent", responses, (p) => rt.enumIndex(p[0] ?? JNULL) === EVENT_GAME_SAVE);
   }
 
   private leaveForLevel(mapName: string): void {
@@ -4509,6 +4551,7 @@ export class MapViewerScene {
   saveRefusal(): string | null {
     if (!this.rts || !this.viewer.map) return "no match";
     if (this.replayPlayback) return "a replay";
+    if (this.rules) return this.startHeld ? "the loading screen" : this.rulesRefuseSave;
     if (this.rts.frozenClient || this.hostSeat !== null) return "a multiplayer game";
     if (this.matchEnded) return "a finished match";
     if (this.startHeld) return "the loading screen";
@@ -4678,6 +4721,8 @@ export class MapViewerScene {
     // The region pump's bookkeeping is a cache of where the units WERE (TRANSIENT): measured whole.
     this.mapScript?.interp.forgetRegionCaches();
     if (!inPlace) this.loadedFromSave = true;
+    // Saved on the rules thread, the player was somebody at another machine (jass/seatScreens.ts).
+    this.mapScript?.interp.rt.screens.leave(this.localPlayer);
     // MAP_RELOADED is what a SUB-MAP campaign tells "the player came back" by: its main map's
     // EVENT_GAME_LOADED trigger opens on `IsMapFlagSet(MAP_RELOADED)` and only then restores the
     // heroes the side map stored ("TROLL CAMPAIGN" Chapter 3's `MainMap Loaded from SubMap 1`,
@@ -5147,6 +5192,7 @@ export class MapViewerScene {
     this.replayStates = null;
     if (this.rts) this.rts.simWorld.deathTap = null;
     this.rts?.setCommandTap(null);
+    if (this.rules) return this.keepThreadReplay(this.rules);
     if (!rec) return;
     const networked = this.replayNetworked;
     this.replayNetworked = false;
@@ -5178,9 +5224,27 @@ export class MapViewerScene {
     lastReplay = { sink, written, suggested: suggestedName(rec.header.map.name) };
   }
 
+  /** THE PAGE: the match is over, so the thread closes its log and hands over the replay, which is
+   *  kept here as one recorded here would be. */
+  private keepThreadReplay(rules: RulesPort): void {
+    this.rules = null;
+    const sink = replaySink();
+    const name = this.replayMap?.name ?? this.mapDisplayName;
+    const written = rules.ask<Uint8Array | null>("end").then(async (bytes) => {
+      if (!bytes || !sink) return false;
+      await sink.saveLast(bytes, autosaveReplay() ? autosaveName(name) : undefined);
+      console.info(`[replay] recorded on the rules thread (${bytes.length} bytes)`);
+      return true;
+    }).catch((err) => {
+      console.warn("[replay] could not be saved:", err);
+      return false;
+    });
+    if (sink) lastReplay = { sink, written, suggested: suggestedName(name) };
+  }
+
   /**
-   * The desktop window is closing — Exit Program, Alt+F4, Ctrl+F4, the title bar's X — and the
-   * page goes with it, so nothing after this runs: no `stop()`, no score screen. A match that
+   * The desktop window is closing — Exit Program, or Alt+F4 and the title bar's X once their
+   * question is answered (`askExitProgram`) — and the page goes with it, so nothing after this runs: no `stop()`, no score screen. A match that
    * leaves by the menu closes its recording in `stop()`; one that leaves by the WINDOW has to
    * close it here, and WAIT for the file, or the player who has "Autosave Replays" ticked
    * (options.ts `autosaveReplay`) finds no replay of the game they just quit — nor a
@@ -5190,7 +5254,7 @@ export class MapViewerScene {
    */
   async closeForShutdown(): Promise<void> {
     if (this.rts?.hostsLanMatch) await this.shareReplay();
-    const had = this.replayRecorder !== null;
+    const had = this.replayRecorder !== null || this.rules !== null;
     this.closeReplay();
     if (had) await lastReplay?.written;
   }
@@ -5294,16 +5358,329 @@ export class MapViewerScene {
   /** HOST: who sits at another machine, said BEFORE the map's script runs, so that what its
    *  `main()` puts on one player's board alone is kept for them (jass/seatScreens.ts). */
   hostFor(setup: MatchLinkSetup | undefined): void {
+    this.rulesHere = setup?.rules && "tell" in setup.rules ? setup.rules : null;
+    if (this.rulesHere) this.sounds?.deafen(() => this.simTick * this.simDt);
     this.hostedSeats = setup?.isHost ? setup.seats.filter((s) => s.peer !== undefined && s.id !== setup.localPlayer).map((s) => s.id) : [];
+  }
+
+  // --- the rules on their own thread (docs/rules-thread.md) ---------------------------------------
+  //
+  // A match played alone may have its rules on a thread of its own: the same scene, run headless in
+  // a worker, HOSTING the match, with this page as its one LAN client. These two say which end this
+  // scene is; everything a match played alone may do that a LAN one may not is asked across `rules`.
+
+  /** THE PAGE: the way to our own rules thread. Null in every other match. */
+  private rules: RulesPort | null = null;
+  /** THE THREAD: this scene is one, and the match it hosts is played alone. */
+  private rulesHere: RulesHere | null = null;
+  /** THE THREAD: the last step whose drains and bookkeeping a frame has done (`start`). */
+  private framedTick = -1;
+  /** THE THREAD: the page has the world stopped: a panel is open there, or nobody can see it. */
+  private pageHolds = false;
+  /** THE THREAD: frames a second over there, for the match log. */
+  private pageFps = 0;
+  /** Whichever end: what the other was last told, so that only news is sent. */
+  private rulesNews = "";
+
+  /** THE THREAD: the seat of the player at the page. */
+  private get pageSeat(): number {
+    return this.hostedSeats[0] ?? this.localPlayer;
+  }
+
+  /** THE THREAD: the page asks for something only the rules can do. */
+  rulesAsked(what: string, args: unknown[]): unknown {
+    const rts = this.rts;
+    if (!rts) throw new Error("no match");
+    const me = this.pageSeat;
+    switch (what) {
+      case "hold":
+        this.pageHolds = args[0] === true;
+        this.syncPanelPause();
+        return;
+      case "fps":
+        this.pageFps = args[0] as number;
+        return;
+      case "speed":
+        return this.setGameSpeed(args[0] as GameSpeed);
+      case "boost":
+        return this.setSpeedBoost(args[0] as number);
+      case "cheat":
+        return this.cheat(args[0] as CheatKind, me);
+      case "cheatsel":
+        return rts.cheatSelected(args[0] as "hp", args[1] as number[]);
+      case "reveal":
+        return rts.revealAllTo(me, args[0] === true);
+      case "spawn":
+        this.replayRecorder?.taint("dev tools spawned units");
+        return void this.spawnTest(args[0] as SpawnRequest);
+      case "ally":
+        return this.setAlly(me, args[0] as number, args[1] as AllianceType, args[2] === true);
+      case "give":
+        return this.giveResources(args[0] as number, args[1] as number, args[2] as number, me);
+      case "click": {
+        // The answer to the dialog the page was last sent, as its own `onClick` would give it.
+        const interp = this.mapScript?.interp;
+        const dialog = interp?.rt.dialogs.find((d) => d.visibleFor.has(me));
+        const button = dialog?.buttons[args[0] as number];
+        if (!interp || !dialog || !button) return;
+        dialog.visibleFor.delete(me);
+        dialog.revision++;
+        return interp.fireDialogClick(button.handleId, button.dialogId, me);
+      }
+      case "save":
+        return this.captureSaveFor(me, args[0] as HandHeld);
+      case "saving":
+        return this.raiseGameSave(args[0] as string);
+      case "routes":
+        return rts.debugUnitPaths(); // the dev drawer's Show Pathing
+      case "saves":
+        return void (this.knownSaves = new Set(args[0] as string[]));
+      // What the player does to the map's own script (docs/rules-thread.md "A custom map's screen").
+      case "selection":
+        if (this.screenRecorder?.newer("selection", args[2] as number)) rts.adoptSelection(args[0] as number[], args[1] as number[]);
+        return;
+      case "camera":
+        if (!this.screenRecorder?.newer("camera", args[2] as number)) return;
+        this.writeCamera(args[0] as CameraState);
+        this.target[2] = args[1] as number;
+        return;
+      case "window":
+        [window.innerWidth, window.innerHeight] = args as [number, number];
+        (this.canvas as { clientHeight: number }).clientHeight = args[2] as number;
+        return;
+      case "key":
+        if (this.mapScript?.interp.watchesKeys()) this.mapScript.interp.firePlayerKey(me, args[0] as number, args[1] as number, args[2] === true);
+        return;
+      case "event": {
+        const interp = this.mapScript?.interp;
+        const answered = interp?.playerEventAnswered(me, args[0] as number) ?? false;
+        if (answered && args[1] !== true) interp!.firePlayerEvent(me, args[0] as number);
+        return answered;
+      }
+      case "trackable":
+        return this.mapScript?.interp.fireTrackable(me, args[0] as number, args[1] === true);
+      case "end":
+        return this.endOnThread();
+      default:
+        throw new Error(`the rules thread was asked for "${what}"`);
+    }
+  }
+
+  /** THE THREAD: a frame that stepped tells the page what only this end knows. */
+  private tellPage(): void {
+    const news = { paused: this.scriptPaused, refusal: this.saveRefusal(), speed: this.speed };
+    const text = JSON.stringify(news);
+    if (text === this.rulesNews) return;
+    this.rulesNews = text;
+    this.rulesHere?.tell("news", news);
+  }
+
+  /** THE PAGE: …and here it is. */
+  private rulesTold(what: string, args: unknown[]): void {
+    if (what === "screen") return this.screenPlayer?.take(args[0] as number, args[1] as ScreenCall[]);
+    if (what === "store") return keepGameCache(args[0] as string, args[1] as string);
+    if (what === "preload") return void mapDataSink().write(args[0] as string, args[1] as Uint8Array);
+    if (what !== "news") return;
+    const news = args[0] as { paused: boolean; refusal: string | null };
+    this.scriptPaused = news.paused;
+    this.rulesRefuseSave = news.refusal;
+  }
+  private rulesRefuseSave: string | null = null;
+
+  /** The player a script's `GetLocalPlayer` answers: the one at this screen, or on the rules thread
+   *  the one at the page's. */
+  private get scriptSeat(): number {
+    return this.rulesHere ? this.pageSeat : this.localPlayer;
+  }
+
+  /** THE THREAD: what the script does to the screen, on its way to the page (rules/screenRelay.ts). */
+  private screenRecorder: ScreenRecorder | null = null;
+  private screenSentAt = 0;
+  private sendScreen(): void {
+    const rt = this.mapScript?.interp.rt;
+    if (!this.screenRecorder || !rt || !this.rts || this.startHeld) return;
+    const batch = this.screenRecorder.take(rt, this.rts.scriptLedgers(), this.rts.simWorld.units);
+    if (batch) this.rulesHere?.tell("screen", ...batch);
+    this.screenSentAt = performance.now();
+  }
+
+  /** THE PAGE: …and done here. */
+  private screenPlayer: ScreenPlayer | null = null;
+  /** The body and the tree the world gave the destructible being made or raised, off the thread. */
+  private destLink: [body: number, tree: number] | null = null;
+  private playScreens(): ScreenPlayer {
+    const rt = (): Runtime | undefined => this.mapScript?.interp.rt;
+    return new ScreenPlayer({
+      hooks: () => rt()?.hooks ?? undefined,
+      units: () => this.rts?.simWorld.units ?? new Map(),
+      linked: (link, body) => {
+        this.destLink = link;
+        try {
+          return body();
+        } finally {
+          this.destLink = null;
+        }
+      },
+      table: (name, table) => {
+        const at = rt();
+        if (!at) return;
+        if (name === "$tags") at.textTags.splice(0, at.textTags.length, ...(table as ScreenTables["$tags"]));
+        else if (name === "$quests") {
+          const q = table as ScreenTables["$quests"];
+          at.quests.splice(0, at.quests.length, ...q.quests);
+          at.questsRevision = q.revision;
+          at.questFlashes = q.flashes;
+        } else if (name === "$trackables") {
+          const mine = at.nativeTable<number, number>("trackable");
+          mine.clear();
+          for (const [handle, fx] of table as ScreenTables["$trackables"]) mine.set(handle, fx);
+        } else if (name === "$ledgers") this.rts?.setScriptLedgers(table as ReturnType<RtsController["scriptLedgers"]>);
+      },
+    });
+  }
+
+  /** THE PAGE, once a frame: do what the script did to the screen, and tell it what the player has
+   *  done to theirs. */
+  private syncScreen(): void {
+    const play = this.screenPlayer;
+    if (!play || !this.rts) return;
+    if (this.lastSimStep > 0 || this.paused) play.play(this.lastSimStep / 1000);
+    this.mapScript?.interp.rt.advanceTextTags(this.lastSimStep / 1000);
+    const picks = this.rts.drainSelectionEvents();
+    if (picks.length) {
+      const now = this.rts.selectedUnitIds();
+      // One let go and taken again at once is a second click on it (RtsController.reselected).
+      const again = picks.filter((e, i) => e.selected && picks.some((d, j) => j < i && !d.selected && d.unitId === e.unitId)).map((e) => e.unitId);
+      this.askRules("selection", now, again, play.done);
+    }
+    const t = performance.now();
+    if (t - this.cameraSaidAt < 100) return;
+    this.cameraSaidAt = t;
+    const camera = this.readCamera();
+    const said = `${JSON.stringify(camera)} ${this.target[2].toFixed(1)}`;
+    if (said !== this.cameraSaid) this.askRules("camera", camera, this.target[2], play.done);
+    this.cameraSaid = said;
+    const win = [window.innerWidth, window.innerHeight, this.canvas.clientHeight];
+    if (String(win) !== this.windowSaid) this.askRules("window", ...win);
+    this.windowSaid = String(win);
+  }
+  private cameraSaidAt = 0;
+  private cameraSaid = "";
+  private windowSaid = "";
+
+  /** THE PAGE, once a frame: stop the thread's world whenever ours is stopped, or not looked at. */
+  private syncRules(dt: number): void {
+    if (!this.rules) return;
+    const hold = this.panelPaused || document.hidden;
+    if (String(hold) !== this.rulesNews) {
+      this.rulesNews = String(hold);
+      this.askRules("hold", hold);
+    }
+    this.rulesFrames++;
+    if ((this.rulesFrameMs += dt) < 1000) return;
+    // The same question tells whether it is still there: a thread that ran out of memory is gone
+    // without a word, and the world would only stand still.
+    if (++this.rulesSilent > MapViewerScene.RULES_SILENCE) return this.rulesLost("no answer");
+    void this.rules.ask("fps", (this.rulesFrames * 1000) / this.rulesFrameMs).then(() => void (this.rulesSilent = 0), () => {});
+    this.rulesFrames = this.rulesFrameMs = 0;
+  }
+  /** Seconds of play without an answer after which the thread is taken for dead. Ours. */
+  private static readonly RULES_SILENCE = 15;
+  private rulesSilent = 0;
+  private rulesFrames = 0;
+  private rulesFrameMs = 0;
+
+  /** THE PAGE: ask and look no further. */
+  private askRules(what: string, ...args: unknown[]): void {
+    this.rules?.ask(what, ...args).catch((err) => console.warn(`[rules] ${what}:`, err));
+  }
+
+  /** THE THREAD: the match is over for the page. What it owes is written: the log, and the replay,
+   *  whose bytes the page keeps under its own options. */
+  private async endOnThread(): Promise<Uint8Array | null> {
+    this.pageHolds = true;
+    this.syncPanelPause();
+    this.closeMatchLog();
+    const rec = this.replayRecorder;
+    this.replayRecorder = null;
+    const ticks = this.simTick - this.replayTick0;
+    if (!rec || ticks <= 0 || this.replayForbidden) return null;
+    rec.end(this.replayEnding(ticks));
+    return rec.finish();
+  }
+
+  /** THE PAGE: the thread is gone, and the world with it. The game's own words for a match whose
+   *  host is not there any more, over a quit button. */
+  rulesLost(why: string): void {
+    console.error("[rules] the match is lost:", why);
+    this.rules = null;
+    this.showDisconnected();
+  }
+
+  /** A cheat, by the panel or by its typed name, and its line in the match's log. */
+  private cheat(kind: CheatKind, player?: number): boolean {
+    const on = this.rts?.cheat(kind, player) ?? false;
+    const toggle = kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall";
+    this.matchLog?.event(`cheat ${kind}${toggle ? (on ? " on" : " off") : ""}`, player ?? this.localPlayer);
+    return on;
+  }
+
+  /** One player's alliance setting towards another, off the Allies dialog. */
+  private setAlly(player: number, other: number, type: AllianceType, on: boolean): void {
+    // An input the command door never sees, so the replay takes it here (game/replay.ts).
+    this.replayRecorder?.push({ k: "ally", p: player, other, type, on });
+    this.rts?.setPlayerAlliance(player, other, type, on);
+  }
+
+  /** THE THREAD: the match written down as the machine its player sits at would hold it, since that
+   *  is where a saved game is loaded. */
+  private captureSaveFor(player: number, hand: HandHeld): ReturnType<MapViewerScene["captureSave"]> {
+    const rt = this.mapScript?.interp.rt;
+    const was = { mine: this.localPlayer, script: rt?.localPlayer, watchers: rt?.watchers };
+    this.localPlayer = player;
+    if (rt) Object.assign(rt, { localPlayer: player, watchers: new Set<number>() });
+    try {
+      return this.rts!.asPlayer(player, this.teamOf(player), hand, () => this.captureSave());
+    } finally {
+      this.localPlayer = was.mine;
+      if (rt) Object.assign(rt, { localPlayer: was.script, watchers: was.watchers });
+    }
+  }
+
+  /** `captureSave`, wherever the rules are: on their own thread, the world is written over there
+   *  and what this screen alone knows (the camera, the music) here. */
+  async captureMatch(): Promise<ReturnType<MapViewerScene["captureSave"]>> {
+    if (!this.rules || !this.rts) return this.captureSave();
+    const why = this.saveRefusal();
+    if (why) throw new Error(`cannot save ${why}`);
+    const cap = await this.rules.ask<ReturnType<MapViewerScene["captureSave"]>>("save", this.rts.handHeld());
+    const { camera, interfaceShown, userUi, userControl, music, mix, loops, cineFilter } = this.captureScene();
+    Object.assign(cap.scene, { camera, interfaceShown, userUi, userControl, music, mix, loops, cineFilter });
+    return cap;
   }
 
   /** Hand the LAN match's end of the wire to the controller (docs/multiplayer.md 10b-note).
    *  A plain pass-through — the scene owns the `RtsController`, and `startGame` in main.ts
    *  owns the setup; neither should reach across the other. */
   attachMatchLink(setup: MatchLinkSetup): void {
-    // A networked match steps at SIM_HZ on every machine, a phone's too (see `simHz`).
-    this.simHz = SIM_HZ;
-    this.simDt = SIM_DT;
+    this.rules = setup.rules && "ask" in setup.rules ? setup.rules : null;
+    this.rulesNews = "";
+    this.rulesSilent = 0;
+    if (this.rts) {
+      this.rts.alone = !!setup.rules;
+      this.rts.askRules = this.rules ? (what, ...args) => this.askRules(what, ...args) : null;
+    }
+    this.screenPlayer = this.rules ? this.playScreens() : null;
+    this.windowSaid = this.cameraSaid = "";
+    if (this.rules) {
+      this.rules.onTold = (what, args) => this.rulesTold(what, args);
+      this.rts?.drainSelectionEvents(); // what `main()` selected, it selected over there too
+    }
+    // A client runs no rules: its step draws the host's payloads, at a rate of its own.
+    if (!setup.isHost) {
+      this.simHz = CLIENT_HZ;
+      this.simDt = stepSeconds(CLIENT_HZ);
+    }
     const script = this.mapScript?.interp;
     if (this.rts && script) {
       if (setup.isHost) {
@@ -5337,7 +5714,7 @@ export class MapViewerScene {
       this.replayRecorder = null;
       this.rts.setCommandTap(null);
       this.rts.onInputs = null;
-    } else if (this.replayRecorder && setup.isHost) {
+    } else if (this.replayRecorder && setup.isHost && !this.rulesHere) {
       // The HOST of a multiplayer match: its recording is the match's, and goes to the
       // collection when the match closes (`closeReplay`) — under the host's anonymous id, the one
       // seat whose id this machine knows.
@@ -5347,14 +5724,17 @@ export class MapViewerScene {
     }
     // Everybody who PLAYS a multiplayer match gives their own input track — the host straight into
     // the replay, a client to the host in batches.
-    this.beginInputTrack();
-    void this.voiceChat.warm(); // open the microphone now, so the first press loses nothing
+    if (!setup.rules) {
+      this.beginInputTrack();
+      void this.voiceChat.warm(); // open the microphone now, so the first press loses nothing
+    }
     // Arm the background pump HERE, not from the frame loop: rAF is stopped in a hidden
     // window, so a host whose tab is already covered when the match starts would otherwise
     // never run the frame that starts the pump — the authority sits dead until refocused
     // (exactly how the two-tab harness kills it). The pump stands down while rAF is alive,
     // so arming it early costs nothing on a visible window.
-    this.startBackgroundPump();
+    // (A match played alone stops with its window, wherever its rules are: `syncRules`.)
+    if (!setup.rules) this.startBackgroundPump();
     this.hostSeat = setup.isHost ? null : (setup.seats.find((s) => s.peer === setup.hostPeer)?.id ?? null);
     this.linkSeats = setup.seats;
     this.playersOut.clear();
@@ -5364,6 +5744,8 @@ export class MapViewerScene {
     this.heldUntil.clear();
     this.relayLetsGo.clear();
     this.linkDownAt = null;
+    this.watchedAt = this.hostWords = this.quietFor = 0;
+    this.hostQuiet = this.wireBack = false;
     // A client turns the authority's payload back into the same `DialogObj` its own script
     // would have built, so `GameDialog` renders the real screen off the game's own FDF and the
     // two engine button behaviours (any click closes; a quit button leaves) work unchanged.
@@ -5384,7 +5766,10 @@ export class MapViewerScene {
           if (msg.replay) void this.awaitPeerReplay().finally(() => this.rts?.endMatchWire());
           else this.rts?.endMatchWire();
         }
-        if (msg.scores) this.remoteScores = msg.scores; // the host's count (see `leave`)
+        // The host's count (see `leave`). Our own thread is still there to be asked for a later one.
+        if (msg.scores && !this.rules) this.remoteScores = msg.scores;
+        // …but an ending of our own is not the script's to take down.
+        if (msg.gone) return void (this.remoteDialog?.handleId === -1 && !this.matchEnded && (this.remoteDialog = null));
         this.remoteDialog = {
           handleId: -1, // not the script's; nothing looks it up
           message: msg.message,
@@ -5392,11 +5777,12 @@ export class MapViewerScene {
             handleId: -(i + 2), dialogId: -1, text: b.text, hotkey: b.hotkey ?? 0, quit: b.quit, doScoreScreen: b.score === true,
           })),
           visibleFor: new Set([this.localPlayer]),
-          revision: 0,
+          revision: ++this.remoteDialogs, // or the screen takes the next one for this one
         };
       };
     }
   }
+  private remoteDialogs = 0;
 
   async startMelee(config: MeleeConfig, onProgress?: (p: number) => void): Promise<void> {
     if (!this.rts || !this.viewer.map) return;
@@ -5743,6 +6129,7 @@ export class MapViewerScene {
    *  can be cast on camera. A single unit of the local player's is selected. */
   private async spawnTest(req: SpawnRequest): Promise<void> {
     if (!this.rts || !this.cheatsAllowed) return;
+    if (this.rules) return this.askRules("spawn", { ...req, at: req.at ?? [this.target[0], this.target[1]] });
     const world = this.rts.simWorld;
     const [cx, cy] = req.at ?? [this.target[0], this.target[1]];
     const count = Math.max(1, Math.min(100, Math.trunc(req.count)));
@@ -6124,11 +6511,29 @@ export class MapViewerScene {
 
   /** A line the map's script has for the player sitting here. */
   private showScriptLine(msg: string, duration: number): void {
+    msg = this.colouredFate(msg);
     this.logMessage(msg);
     // A line printed during main() is read once the match is on screen: its time on the
     // screen is not spent behind the loading screen (W3Champions' "type -commands" hint).
     if (this.loadingScreenUp) this.loadingMessages.push([msg, duration]);
     else this.hud?.showMessage(msg, duration);
+  }
+
+  /**
+   * blizzard.j's own word on how a player's game ended (MeleeVictoryDialogBJ, MeleeDefeatDialogBJ,
+   * CustomVictoryDialogBJ…), with that player named in their colour as every other line of ours
+   * names one (`colouredName`). The script writes the bare name, and it is coloured HERE because
+   * the colour is this machine's Ally Color Mode: a host that printed it in could only have used
+   * its own.
+   */
+  private colouredFate(msg: string): string {
+    for (const [key, fallback] of FATE_LINES) {
+      const format = this.globalStrings?.strings.get(key) ?? fallback;
+      for (const seat of this.playerNames.keys()) {
+        if (msg === fillSlots(format, [this.playerLabel(seat)])) return fillSlots(format, [this.colouredName(seat, true)]);
+      }
+    }
+    return msg;
   }
 
   /** A ping IS a notification, and Space is "Center on last notification(s)"
@@ -6332,6 +6737,7 @@ export class MapViewerScene {
           cutoff: s.cutoff,
           coneInside: s.coneInside,
           coneOutside: s.coneOutside,
+          duration: s.duration / 1000,
           coneOutsideVolume: s.coneOutsideVolume,
           coneOrient: s.coneOrient,
         },
@@ -6418,7 +6824,7 @@ export class MapViewerScene {
         this.rts?.setUnitFlyHeight(id, height, rate);
       },
       setUnitTimeScale: (id, scale) => this.rts?.setUnitTimeScale(id, scale),
-      selectedUnits: (player) => (player === this.localPlayer ? this.rts?.selectedUnitIds() ?? [] : []),
+      selectedUnits: (player) => (player === this.scriptSeat ? this.rts?.selectedUnitIds() ?? [] : []),
       // (selectUnit / clearSelection are in localViewHooks — a selection is this screen's.)
       // IsUnitAlly/IsUnitEnemy: team-based, so neutral hostile (team -1) is nobody's ally.
       // --- the atmospheric distance haze — a DIFFERENT system (7.22) ---
@@ -6691,12 +7097,16 @@ export class MapViewerScene {
     }
     const at = this.rts.pickModelsAt(cssX, cssY, candidates);
     if (hit) {
-      if (at !== null) interp.fireTrackable(this.localPlayer, at, true);
+      if (at !== null) this.trackableEvent(at, true);
       return;
     }
     if (at === this.trackableHovered) return;
     this.trackableHovered = at;
-    if (at !== null) interp.fireTrackable(this.localPlayer, at, false);
+    if (at !== null) this.trackableEvent(at, false);
+  }
+  private trackableEvent(handle: number, hit: boolean): void {
+    if (this.rules) this.askRules("trackable", handle, hit);
+    else this.mapScript?.interp.fireTrackable(this.localPlayer, handle, hit);
   }
 
   /**
@@ -6711,12 +7121,13 @@ export class MapViewerScene {
    */
   private scriptKey(e: KeyboardEvent, down: boolean): void {
     const interp = this.mapScript?.interp;
-    if (!interp || this.replayPlayback || !interp.watchesKeys()) return;
+    if (!interp || this.replayPlayback || !(this.rules || interp.watchesKeys())) return;
     if (down && e.repeat) return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     const meta = (e.shiftKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.altKey ? 4 : 0) | (e.metaKey ? 8 : 0);
-    interp.firePlayerKey(this.localPlayer, e.keyCode, meta, down);
+    if (this.rules) this.askRules("key", e.keyCode, meta, down);
+    else interp.firePlayerKey(this.localPlayer, e.keyCode, meta, down);
   }
 
   /**
@@ -6743,7 +7154,8 @@ export class MapViewerScene {
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
     const ev = base + (down ? 0 : 1);
-    if (interp.playerEventAnswered(this.localPlayer, ev)) interp.firePlayerEvent(this.localPlayer, ev);
+    if (this.rules) this.askRules("event", ev);
+    else if (interp.playerEventAnswered(this.localPlayer, ev)) interp.firePlayerEvent(this.localPlayer, ev);
   }
   /**
    * A COMPUTER racer's doors onto Azeroth Grand Prix's script (src/ai/plus/azeroth-grand-prix/,
@@ -7225,6 +7637,7 @@ export class MapViewerScene {
   private setMinimapTerrain(path: string): boolean {
     const own = this.mapArchive ? minimapPicture(this.mapArchive) : null;
     const bytes = path ? this.mapArchive?.rawBytes(path) ?? this.vfs.rawBytes(path) : own;
+    if (this.headless && bytes) return (this.minimapTerrainPath = path), true;
     const canvas = bytes ? blpToCanvas(bytes) : null;
     if (!canvas) return false;
     this.minimapTerrainPath = path;
@@ -7376,22 +7789,27 @@ export class MapViewerScene {
         // A REPLAY answers `GetLocalPlayer` as the machine that RECORDED it did, so a script's
         // presentation branches (and anything a map got away with doing inside one) go the
         // way they went in the match.
-        localPlayer: this.replayPlayback ? this.replayPlayback.replay.header.localPlayer : this.localPlayer,
+        localPlayer: this.replayPlayback ? this.replayPlayback.replay.header.localPlayer : this.scriptSeat,
         // Who is only WATCHING — this machine, and the Observers bench (Runtime.watchers).
         watchers: this.replayPlayback
           ? [...(this.replayPlayback.replay.header.observer ? [this.replayPlayback.replay.header.localPlayer] : []), ...this.observers.map((o) => o.id)]
-          : [...(this.observer ? [this.localPlayer] : []), ...this.observers.map((o) => o.id)],
+          : [...(this.observer && !this.rulesHere ? [this.localPlayer] : []), ...this.observers.map((o) => o.id)],
       };
       // Which strings are ORDERS, for `OrderId` (jass/orders.ts): the map's own abilities are
       // loaded by now, so its custom order strings are in the list with the stock ones.
       learnOrderStrings(this.abilities.orderVocabulary());
+      // On the rules thread, what it does to the screen is written down for the page.
+      const recorder = this.rulesHere && !opts.restore
+        ? new ScreenRecorder((dest) => [this.destSimByDoo.get(dest) ?? 0, this.simTreeOfDest.get(dest) ?? 0])
+        : null;
+      this.screenRecorder = recorder;
       const engine = loadMapScript(this.vfs, this.mapArchive, {
         melee: opts.melee,
         runMain: true,
         // A saved game is being loaded: parse and declare, run nothing (see applySave).
         restore: opts.restore,
         seed: this.matchSeed,
-        hooks: this.textHooks(),
+        hooks: recorder ? recorder.wrap(this.textHooks()) : this.textHooks(),
         worldWritingHooks: this.worldWritingHookNames(),
         localViewHooks: this.localViewHookNames(),
         lobby,
@@ -7406,7 +7824,8 @@ export class MapViewerScene {
         // the interpreter itself (ChooseRandomItem draws from its seeded RNG — 7.18).
         onBoot: (e) => {
           this.mapScript = e;
-          for (const seat of this.hostedSeats) e.interp.rt.screens.remote.add(seat);
+          if (this.rulesHere) e.interp.rt.screens.mirror = this.pageSeat;
+          else for (const seat of this.hostedSeats) e.interp.rt.screens.remote.add(seat);
           // A computer the map seats on an AI script of its OWN (`StartMeleeAI(p, "war3mapImported\\…ai")`
           // — src/ai/scriptAi.ts) runs it in a VM of its own on the install's common.j + common.ai,
           // calling the same engine table as this one. The file is the map's import, else the
@@ -7497,6 +7916,7 @@ export class MapViewerScene {
         `[jass] config()+main() ran — ${s.players.size} players, ${s.startLocations.size} start locations, ` +
           `${trigs} event registration(s) (Phase 7 trigger engine).`,
       );
+      recorder?.begin(engine.interp.rt);
       return engine;
     } catch (err) {
       console.warn("[jass] map script failed (non-fatal):", err);
@@ -7588,6 +8008,9 @@ export class MapViewerScene {
     sw.captureAcquires = any("unitEvent", 60);
     sw.captureInRange = any("unitEvent", 61);
     sw.captureDetects = any("playerUnitEvent", 22) || any("unitEvent", 55);
+    // CHANGE_OWNER — 270 player / 287 unit: a unit taken by Charm, the Scepter, Control Magic or
+    // Possession (SetUnitOwner raises its own). Every creep's loot trigger is registered on it.
+    sw.captureOwnerChanges = any("playerUnitEvent", 270) || any("unitEvent", 287);
     // SELECTED / DESELECTED — 24/25 player, 57/58 unit. Not a sim capture: a selection is
     // not world state, so the RTS diffs its own (see RtsController.drainSelectionEvents) and
     // this flag only decides whether we bother asking.
@@ -7624,6 +8047,7 @@ export class MapViewerScene {
   private pumpMapScript(dt: number): void {
     const engine = this.mapScript;
     if (!engine || !this.rts) return;
+    this.sendScreen(); // the last step's, which the page has been shown the world of by now
     try {
       engine.interp.advanceTime(dt); // timers + trigger threads (waits) — 7.4a/7.15
       // …which may have ENDED the match: a script's EndGame leaves the scene from inside this
@@ -7694,6 +8118,8 @@ export class MapViewerScene {
       // "what was selected last time" baseline, so a trigger registered mid-match must not
       // find the whole standing selection waiting for it as news.
       let picks = this.rts.drainSelectionEvents();
+      // On the rules thread the selection is a copy of the one at the page, and so are its events.
+      if (this.rulesHere) picks = picks.map((e) => (e.player === this.localPlayer ? { ...e, player: this.pageSeat } : e));
       // A replay's selections are the RECORDED player's, not the watcher's clicks: those are
       // drained above and dropped, these are what the map hears (game/replay.ts).
       if (this.replayPlayback) {
@@ -7752,6 +8178,7 @@ export class MapViewerScene {
         const y = this.rts.simView.getUnitY(s.attachUnit);
         if (x !== undefined && y !== undefined) {
           this.sounds.moveScript(s.handleId, { x, y, z: this.rts.floorAt(x, y) });
+          this.screenRecorder?.add("moveSound", s.handleId, x, y, this.rts.floorAt(x, y));
         }
       }
       if (s.killWhenDone && s.started && !playing) rt.destroySound(s);
@@ -7935,6 +8362,7 @@ export class MapViewerScene {
         this.remoteDialog = null;
         this.showDialog(null);
         engine?.interp.fireDialogClick(button.handleId, button.dialogId, this.localPlayer);
+        if (button.dialogId < 0) this.askRules("click", -button.handleId - 2); // relayed: the thread's script asked
         if (button.quit) {
           this.scriptPaused = false; // as above: the dialog's own PauseGame goes with it
           // `DialogAddQuitButton(d, doScoreScreen, …)` — the melee victory and defeat screens
@@ -8050,14 +8478,20 @@ export class MapViewerScene {
           // guessed by the recipient — a map raising a quest popup for a remote player must not
           // drop that player off the wire mid-match, and neither must their own defeat while
           // somebody else is still playing.
-          ...(this.matchDecided ? { over: true } : {}),
+          // (A match played alone goes on behind it: Continue Game.)
+          ...(this.matchDecided && !this.rulesHere ? { over: true } : {}),
           // …and the host's replay follows it, so the recipient keeps its wire up for it.
-          ...(this.matchDecided && this.replayRecorder && this.rts?.hostsLanMatch ? { replay: true } : {}),
+          ...(this.matchDecided && !this.rulesHere && this.replayRecorder && this.rts?.hostsLanMatch ? { replay: true } : {}),
         });
         // Remembered only when it actually went somewhere, so a player who has not been
         // seated yet is retried rather than silently written off.
         if (sent) this.relayedDialogs.set(p, stamp);
       }
+    }
+    for (const p of this.relayedDialogs.keys()) {
+      if (rt.dialogs.some((d) => d.visibleFor.has(p))) continue;
+      this.relayedDialogs.delete(p);
+      this.rts?.relayDialog(p, { k: "dlg", message: "", buttons: [], gone: true });
     }
     // **The watchers' ending.** Blizzard.j does mean to tell an observer the match is over —
     // `MeleeRemoveObservers` hands each one `GameOverDialogBJ` ("Game over.") — but it finds them
@@ -8096,7 +8530,7 @@ export class MapViewerScene {
     if (this.matchDecided && !this.matchEnded) {
       this.matchEnded = true;
       // …and the replay goes to every peer before it does (issue #158; they wait for it).
-      void this.shareReplay().finally(() => this.rts?.endMatchWire());
+      if (!this.rulesHere) void this.shareReplay().finally(() => this.rts?.endMatchWire());
     }
   }
 
@@ -8119,10 +8553,11 @@ export class MapViewerScene {
       // fills it), so this is the viewport height plain — not the FDF `/ UI_HEIGHT` scale
       // the panels are laid out with, which over-set every tag by 1/0.6 (issue #120).
       uiScale: clientH || GAME_HEIGHT,
+      stepLag: (Math.min(2, this.lerpAlpha) - 2) * this.simDt, // drawn as far behind the last step as the bodies
       groundHeight: (x, y) => rts.floorAt(x, y),
       unitAt: (simId) => {
         const u = rts.simView.units.get(simId);
-        return u ? { x: u.x, y: u.y, flyHeight: rts.simView.getUnitFlyHeight(simId) ?? 0 } : null;
+        return u ? { x: rts.drawnX(u), y: rts.drawnY(u), flyHeight: rts.simView.getUnitFlyHeight(simId) ?? 0 } : null;
       },
       visible: (x, y) => vision.stateAt(x, y) === FogState.Visible,
       project: (x, y, z) => {
@@ -9024,35 +9459,6 @@ export class MapViewerScene {
     return this.meleeTeams.get(owner) ?? (owner >= 0 ? this.mapScript?.interp.rt.ensurePlayer(owner).team : undefined) ?? owner;
   }
 
-  /** Send a freshly-produced unit to its building's rally target: harvest a
-   *  rallied mine/tree (workers only), follow a rallied unit, or move to a plain
-   *  point. A worker rallied to a tree since FELLED chops the nearest one left standing.
-   *  Otherwise falls back to the stored point when a smart target is gone (mine mined
-   *  out, unit dead — WC3's "last spot"). */
-  private applyRally(simId: number, rally: { kind: RallyKind; targetId: number; x: number; y: number }): void {
-    const world = this.rts?.simWorld;
-    if (!world) return;
-    // No flag has been planted — the unit stays where it came out. WC3 gives a building no
-    // default rally point, so this is the ordinary case, not an edge one.
-    if (rally.kind === "none") return;
-    const u = world.units.get(simId);
-    if (!u) return;
-    if (rally.kind === "mine" && u.worker?.gold && world.mines.has(rally.targetId)) {
-      // issueGoldWork, not issueHarvest: an ENTANGLED mine is not mined, it is MANNED, and a
-      // wisp rallied at one climbs inside it (see issueGoldWork). Rallied at a bare mine a
-      // wisp has no pick and falls through to the move below, as it should.
-      if (world.issueGoldWork(simId, rally.targetId)) return;
-    } else if (rally.kind === "tree" && u.worker?.lumber) {
-      if (world.trees.has(rally.targetId) ? world.issueHarvest(simId, "lumber", rally.targetId) : world.issueHarvestNear(simId, rally.x, rally.y)) return;
-    } else if (rally.kind === "unit") {
-      const t = world.units.get(rally.targetId);
-      // Follow the rallied unit rather than moving to its frozen spawn-time spot,
-      // so the new unit trails the leader as it moves (issue #32).
-      if (t) { world.issueFollow(simId, rally.targetId); return; }
-    }
-    world.issueMove(simId, rally.x, rally.y);
-  }
-
   // --- selection circles (flat ground models) -------------------------------
 
   private async loadSelectionCircles(): Promise<void> {
@@ -9071,7 +9477,7 @@ export class MapViewerScene {
     // the game itself keeps that mapping — `[Orc] RallyIndicatorDst=…\OrcRallyFlag.mdl`,
     // `WaypointIndicator=…\OrcWaypointFlag.mdl` — so they resolve through the same skin
     // table (the LOCAL player's race) that dresses the console and the rally button icon.
-    this.rallyFlag = await this.spawnFlag(this.skinModel("RallyIndicatorDst"));
+    this.rallyFlagModel = ((await this.viewer.load(this.skinModel("RallyIndicatorDst"), this.solver)) as SpawnModel | undefined) ?? null;
     this.queueFlagModel = ((await this.viewer.load(this.skinModel("WaypointIndicator"), this.solver)) as SpawnModel | undefined) ?? null;
   }
 
@@ -9082,37 +9488,32 @@ export class MapViewerScene {
     return this.skinPath(key).replace(/\.mdl$/i, ".mdx");
   }
 
-  /** Load a flag model and put one hidden, looping instance of it in the world. */
-  private async spawnFlag(path: string): Promise<SpawnInstance | null> {
-    const model = (await this.viewer.load(path, this.solver)) as SpawnModel | undefined;
-    const map = this.viewer.map;
-    if (!model || !map) return null;
-    const inst = model.addInstance();
-    inst.setScene(map.worldScene);
-    // Play the waving clip by NAME: the human flags carry a Birth clip at index 0 and Stand
-    // at 1, the other three races ship Stand alone — so a hard-coded 0 loops the human
-    // flag's pop-in forever and waves for everyone else.
-    inst.setSequence(Math.max(0, this.seqIndex(inst, /^stand/i)));
-    inst.setSequenceLoopMode(2); // loop always
-    inst.hide();
-    return inst;
-  }
-
-  /** Get (or lazily create) the i-th small queue flag — one per queued order of the current
-   *  selection. This is its own model (WaypointFlag), natively about half the rally flag's
-   *  height, rather than the rally flag scaled down. */
-  private queueFlag(i: number): SpawnInstance | null {
+  /** Show a flag of `model` at each of `at`, out of `pool`, and hide what is left of the pool. The
+   *  waypoint flag is its own model, natively about half the rally flag's height, rather than the
+   *  rally flag scaled down. */
+  private showFlags(model: SpawnModel | null, pool: SpawnInstance[], at: ReadonlyArray<{ x: number; y: number; z: number; owner: number }>): void {
     const scene = this.viewer.map?.worldScene;
-    if (!this.queueFlagModel || !scene) return null;
-    while (this.queueFlags.length <= i) {
-      const inst = this.queueFlagModel.addInstance();
+    const n = model && scene ? at.length : 0;
+    while (model && scene && pool.length < n) {
+      const inst = model.addInstance();
       inst.setScene(scene);
+      // Play the waving clip by NAME: the human flags carry a Birth clip at index 0 and Stand
+      // at 1, the other three races ship Stand alone — so a hard-coded 0 loops the human
+      // flag's pop-in forever and waves for everyone else.
       inst.setSequence(Math.max(0, this.seqIndex(inst, /^stand/i)));
-      inst.setSequenceLoopMode(2); // loop the waving clip
+      inst.setSequenceLoopMode(2); // loop always
       inst.hide();
-      this.queueFlags.push(inst);
+      pool.push(inst);
     }
-    return this.queueFlags[i];
+    for (let i = 0; i < n; i++) {
+      this.loc3[0] = at[i].x;
+      this.loc3[1] = at[i].y;
+      this.loc3[2] = at[i].z;
+      pool[i].setLocation(this.loc3);
+      pool[i].setTeamColor(this.rts?.unitColor(at[i].owner) ?? at[i].owner); // team-coloured (issue #86), pooled across owners
+      pool[i].show();
+    }
+    for (let i = n; i < pool.length; i++) pool[i].hide();
   }
 
   /** Spawn a converging-arrows marker for the newest move/attack-move order and
@@ -9245,6 +9646,38 @@ export class MapViewerScene {
     }
   }
 
+  /**
+   * The hum of a CHANNELLED beam (SimLightning.loopSound: Life Drain, Siphon Mana, Aerial
+   * Shackles), held for exactly as long as the beam is. The sim cuts the beam the moment its
+   * channel ends, however it ends, so the hum needs no clock of its own; played once at the cast,
+   * LifeDrain.wav ran out after 2.5 of the 8 seconds. Heard at the caster, or at the victim when
+   * only that end is in sight, and not at all with both in the fog. A stopped world is silent.
+   */
+  private updateBeamLoops(): void {
+    const live = new Set<string>();
+    for (const b of this.paused ? [] : (this.lightning?.humming() ?? [])) {
+      const units = this.rts!.simView.units;
+      const end = [units.get(b.srcId), units.get(b.dstId)].find((u) => u && this.pointVisible(u.x, u.y));
+      const wav = this.sounds?.abilityLoopPath(b.loopSound!) ?? "";
+      if (!end || !wav) continue;
+      const key = `beam|${b.tag}`;
+      const at = { x: end.x, y: end.y, z: this.rts!.floorAt(end.x, end.y) };
+      live.add(key);
+      if (this.beamLoops.has(key)) this.sounds?.movePathLoop(key, at);
+      else {
+        this.beamLoops.add(key);
+        this.sounds?.setPathLoop(key, wav, true, at);
+      }
+    }
+    for (const key of this.beamLoops) {
+      if (live.has(key)) continue;
+      this.beamLoops.delete(key);
+      this.sounds?.setPathLoop(key, "", false);
+    }
+  }
+  /** Beams humming last frame, by key. */
+  private beamLoops = new Set<string>();
+
   /** Where an effect that RIDES a unit sits right now: the unit's feet on the terrain it is
    *  standing on THIS frame, plus its flight altitude, plus the local height the sim stamped
    *  (`SimSpellEffect.z` — a weapon's `impactz`, a buff model's own offset). Writes into
@@ -9260,11 +9693,11 @@ export class MapViewerScene {
   private followedFxPos(unitId: number, zOff: number): boolean {
     const u = this.rts?.simView.units.get(unitId);
     if (!u) return false;
-    this.loc3[0] = u.x;
-    this.loc3[1] = u.y;
+    const x = (this.loc3[0] = this.rts!.drawnX(u));
+    const y = (this.loc3[1] = this.rts!.drawnY(u));
     // A flyer wears its art at ITS height, not on the terrain under it — the same
     // ground + flyHeight the lightning overlay anchors a bolt's ends with.
-    this.loc3[2] = this.rts!.floorAt(u.x, u.y) + (this.rts!.simView.getUnitFlyHeight(unitId) ?? 0) + zOff;
+    this.loc3[2] = this.rts!.floorAt(x, y) + (this.rts!.simView.getUnitFlyHeight(unitId) ?? 0) + zOff;
     return true;
   }
 
@@ -9834,7 +10267,7 @@ export class MapViewerScene {
 
   private createScriptImage(file: string, sizeX: number, sizeY: number, posX: number, posY: number, _posZ: number, originX: number, originY: number, _originZ: number, type: number): number {
     // "If an invalid path is specified CreateImage returns image(-1)" (jassbot).
-    if (!this.splats || !this.splatTexture?.(file)) return -1;
+    if (!this.splats || !(this.headless ? this.assetFiles().exists(file) : this.splatTexture?.(file))) return -1;
     const id = this.nextScriptImageId++;
     const img: ScriptImage = {
       key: `img:${id}`, file, halfX: sizeX / 2, halfY: sizeY / 2,
@@ -10119,12 +10552,55 @@ export class MapViewerScene {
     return fx;
   }
 
+  /** Persistent art walked along the ground under a unit rather than hung from its model, by key:
+   *  what `followBuffFx` has to move. Written by the pass above it, every pass. */
+  private readonly looseFx = new Map<string, number>();
+  /** A model has just come in for some of it: whoever asked places it on the very next frame. */
+  private buffFxArrived = false;
+
+  /**
+   * A frame no step landed on: the persistent art stays as it is, on units that are drawn moving.
+   * Art hung from a model rides it by itself, so what is left is the art that is not hung, the
+   * planted models turning back against their holder, a Birth clip that has just run out, and the
+   * floors that move with a clip.
+   */
+  private followBuffFx(): void {
+    const rts = this.rts;
+    if (!rts || !this.viewer.map) return;
+    for (const key of this.buffFxBirthing) {
+      const inst = this.buffFx.get(key);
+      if (inst && this.fxActive.has(key)) this.settleBuffFx(key, inst);
+    }
+    for (const [key, simId] of this.looseFx) {
+      const inst = this.buffFx.get(key);
+      const u = inst && rts.simView.units.get(simId);
+      if (u) this.standBuffFx(inst, u);
+    }
+    for (const key of this.buffFxPlanted.keys()) {
+      const inst = this.buffFx.get(key);
+      const host = this.buffFxParented.get(key)?.host;
+      if (inst && host) this.plantBuffFx(key, inst, host);
+    }
+    this.updateRisingDecks();
+    this.updateAnimatedDecks();
+  }
+
+  /** Stand an unattached effect on the ground at its unit's DRAWN place. */
+  private standBuffFx(inst: SpawnInstance, u: SimUnit): void {
+    this.loc3[0] = this.rts!.drawnX(u);
+    this.loc3[1] = this.rts!.drawnY(u);
+    this.loc3[2] = this.rts!.floorAt(this.loc3[0], this.loc3[1]);
+    inst.setLocation(this.loc3);
+  }
+
   private updateAuraEffects(): void {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
     if (!world || !map) return;
     const active = this.fxActive;
     active.clear();
+    this.looseFx.clear();
+    this.buffFxArrived = false;
     // Every frame, over every buffed unit in the world — so the per-unit set is one set cleared,
     // not one set made, and a group's aura code is split out once per group string for the match
     // rather than once per buff per frame (a late-game army wears a couple of hundred of them).
@@ -10287,6 +10763,7 @@ export class MapViewerScene {
         this.loc3[1] = sy;
         this.loc3[2] = this.rts!.floorAt(sx, sy);
         inst.setLocation(this.loc3);
+        this.looseFx.delete(key); // on its station, not under the mine
         // …and TURNED to face the mine. The mark is not radially symmetric: it is a broken
         // ring whose open side — the straight bar the runes hang off — is the side the
         // Acolyte kneels on, so every one of the five has to be rolled around the building
@@ -10502,6 +10979,7 @@ export class MapViewerScene {
       this.loc3[1] = u.y;
       this.loc3[2] = (host?.localLocation[2] ?? this.rts!.floorAt(u.x, u.y)) + lift;
       inst.setLocation(this.loc3);
+      this.looseFx.delete(key); // placed here, not at the well's feet
     }
   }
 
@@ -10932,7 +11410,7 @@ export class MapViewerScene {
    * `VideoBridge.sharedPoses`; docs/video-options.md) a model whose pose can be shared hangs its
    * root off an identity instead of the instance (`ow3LocalPose`): the composed matrices are in
    * the instance's OWN space, and an instance wearing a bucket somebody else composed does no
-   * node work at all — its matrices are the bucket's, in `ow3SharedBones` (node order, 16 per
+   * node work at all — its matrices are asked of it with `ow3BonesAt` (node order, 16 per
    * node), and its nodes keep whatever they last held. `ImpaleHitTarget.mdx` qualifies, so its
    * node was read in model space and the instance's world position subtracted from it: the
    * body was drawn ~(−x, −y) of where it stood and sunk into the ground — "Impale moves units
@@ -10940,7 +11418,7 @@ export class MapViewerScene {
    * the read that `modelPickVolumes` already makes for a click.
    */
   private carrierNodeWorld(r: { inst: SpawnInstance; node: { pivot: ArrayLike<number>; worldLocation: ArrayLike<number>; worldRotation: ArrayLike<number> }; nodeIndex?: number }, loc: Float32Array, rot: Float32Array): boolean {
-    const inst = r.inst as SpawnInstance & { ow3LocalPose?: boolean; ow3SharedBones?: Float32Array | null; nodes?: ArrayLike<unknown>; worldMatrix?: Float32Array; worldRotation?: Float32Array };
+    const inst = r.inst as SpawnInstance & { ow3LocalPose?: boolean; ow3BonesAt?(i: number): Float32Array | null; nodes?: ArrayLike<unknown>; worldMatrix?: Float32Array; worldRotation?: Float32Array };
     const n = r.node as typeof r.node & { worldMatrix?: Float32Array };
     if (inst.ow3LocalPose !== true || !inst.worldMatrix) {
       // …once the viewer has posed it. A carrier that has only just been spawned has never been
@@ -10953,9 +11431,9 @@ export class MapViewerScene {
     }
     // Instance space: the bucket's matrix for this node if the instance wears one, else the
     // node's own (it composed the bucket, or this is the frame the mode flipped on).
-    const bones = inst.ow3SharedBones;
     if (r.nodeIndex === undefined) r.nodeIndex = inst.nodes ? Array.prototype.indexOf.call(inst.nodes, r.node) : -1;
     const i = r.nodeIndex;
+    const bones = i >= 0 ? inst.ow3BonesAt?.(i) : null;
     if (bones && i >= 0 && bones.length >= (i + 1) * 16) this.rideLocalM.set(bones.subarray(i * 16, i * 16 + 16));
     else if (n.worldMatrix) this.rideLocalM.set(n.worldMatrix);
     else return false;
@@ -11020,10 +11498,8 @@ export class MapViewerScene {
       }
       const u = this.rts?.simView.units.get(simId);
       if (u) {
-        this.loc3[0] = u.x;
-        this.loc3[1] = u.y;
-        this.loc3[2] = this.rts!.floorAt(u.x, u.y);
-        inst.setLocation(this.loc3);
+        this.standBuffFx(inst, u);
+        this.looseFx.set(key, simId);
       }
     } else if (!this.buffFxLoading.has(key)) {
       this.buffFxLoading.add(key);
@@ -11111,6 +11587,7 @@ export class MapViewerScene {
     }
     inst.show();
     this.buffFx.set(key, inst);
+    this.buffFxArrived = true;
   }
 
   /**
@@ -11240,8 +11717,8 @@ export class MapViewerScene {
   /** AddSpecialEffectTarget — a persistent model riding a unit's attachment point. */
   private addSpecialEffectTarget(path: string, unitId: number, attach: string[]): number {
     const u = this.rts?.simView.units.get(unitId);
-    if (!u) return -1;
-    return this.createSpecialFx(path, unitId, attach, u.x, u.y);
+    if (!u && !this.rules) return -1; // (over there it stands: only the page has not been shown it)
+    return this.createSpecialFx(path, unitId, attach, u?.x ?? 0, u?.y ?? 0);
   }
 
   /** Mint the id and start loading. The id is handed back SYNCHRONOUSLY — the script's very
@@ -11261,7 +11738,7 @@ export class MapViewerScene {
       timeScale: 1, seek: null, sounded: { seq: -1, frame: 0 },
     };
     this.specialFx.set(id, fx);
-    void this.loadSpecialFx(id, model, fx);
+    if (!this.rulesHere) void this.loadSpecialFx(id, model, fx); // nothing is drawn there
     return id;
   }
 
@@ -11345,8 +11822,8 @@ export class MapViewerScene {
     // (the engine falls back to the unit's origin), so re-read the host's live position.
     const u = fx.hostId >= 0 ? this.rts?.simView.units.get(fx.hostId) : undefined;
     if (u) {
-      fx.x = u.x;
-      fx.y = u.y;
+      fx.x = this.rts!.drawnX(u);
+      fx.y = this.rts!.drawnY(u);
     }
     this.loc3[0] = fx.x;
     this.loc3[1] = fx.y;
@@ -11508,8 +11985,16 @@ export class MapViewerScene {
       // An effect attached to a unit dies with him: WC3 destroys it when the widget leaves
       // the game, and our attachment node goes with the host's model either way.
       if (fx.hostId >= 0 && !this.rts?.simView.units.has(fx.hostId)) {
-        this.destroySpecialFx(id);
-        continue;
+        // Beside a rules thread he may only be out of our sight, and will come back with a new body:
+        // the thread says when he has left the game.
+        if (this.rules) {
+          if (fx.parented) fx.inst?.setParent?.(null);
+          fx.parented = false;
+        } else {
+          this.destroySpecialFx(id);
+          this.screenRecorder?.add("destroyEffect", id);
+          continue;
+        }
       }
       fx.age = ageAfter(fx.age, dt, fx.timeScale, fx.standing);
       const inst = fx.inst;
@@ -11769,9 +12254,9 @@ export class MapViewerScene {
     const world = this.rts?.simWorld;
     const map = this.viewer.map;
     if (!world || !map) return;
-    // A phone looks for new and dead Blood Mages on the frames a step landed (who stands where
-    // changes only then), and between them only swings the spheres it already has.
-    if (mobilePerf() && this.lastSimStep === 0 && !this.paused) {
+    // New and dead Blood Mages are looked for on the frames a step landed (who stands where
+    // changes only then); between them the spheres already up are only swung.
+    if (this.lastSimStep === 0 && !this.paused) {
       for (const [id, rig] of this.bloodMageSpheres) this.updateSphereRig(id, rig, dt);
       return;
     }
@@ -12164,7 +12649,7 @@ export class MapViewerScene {
     return a;
   }
 
-  /** Play each chopped tree's "stand hit" wobble once per chop (SimWorld.drainTreeHits),
+  /** Play each chopped tree's "stand hit" wobble once per chop (RtsController.drainFxTreeHits),
    *  then settle it back to "stand". WC3 trees visibly shudder at every axe blow. Also
    *  keeps every stand-in's one-shot clip running while it is off-camera (see below).
    *  `dt` is SECONDS. */
@@ -12172,13 +12657,13 @@ export class MapViewerScene {
     const map = this.viewer.map;
     const world = this.rts?.simWorld;
     if (!map || !world) return;
-    for (const h of world.drainTreeHits()) {
+    for (const h of this.rts!.drainFxTreeHits()) {
       // NOBODY WATCHES A TREE THEY CANNOT SEE SHUDDER.
       //
       // A chop is an event in somebody's base, and this pass used to play it wherever it
       // happened: an enemy's treeline wobbled under his Peons across the whole map, in grey
       // explored fog, and you could count his lumber workers by watching it. Live sight is
-      // the gate, the same one the chop SFX now takes (RtsController.playImpacts) — and it is
+      // the gate, the same one the chop SFX now takes (RtsController.playNoises) — and it is
       // asked BEFORE `doodadActor`, because spawning the stand-in is itself a visible change:
       // it retires the static doodad, which the fog pass tints, in favour of an instance that
       // (until this) nothing dimmed.
@@ -12704,7 +13189,8 @@ export class MapViewerScene {
     if (!world || !d.isTree || d.life <= 0 || this.simTreeOfDest.has(d.id)) return;
     const fp = d.pathTex ? this.footprintFor(d.pathTex, d.angle) : null;
     const blockRadius = fp ? footprintRadius(fp) || 64 : 64;
-    const tree = world.addTree(d.x, d.y, d.life, blockRadius);
+    if (this.destLink && !this.destLink[1]) return; // felled since, over there
+    const tree = world.addTree(d.x, d.y, d.life, blockRadius, this.destLink?.[1]);
     this.treeFogRadius.set(fogKey(d.x, d.y), blockRadius);
     if (fp) this.nodeFootprints.set(tree.id, { fp, x: d.x, y: d.y });
     this.simTreeOfDest.set(d.id, tree.id);
@@ -12979,33 +13465,10 @@ export class MapViewerScene {
     // a hover ring stays more discrete than the committed selection rings. Kept for a
     // single-target aim (the target indicator); dropped for a point-AoE aim.
     this.addRing("hover", aoeAiming ? null : (this.rts?.hoverRing() ?? null), null, true, live);
-    // Rally flag at the selected building's rally point.
-    if (this.rallyFlag) {
-      const rally = this.rts?.selectedRally() ?? null;
-      if (rally) {
-        this.loc3[0] = rally.x;
-        this.loc3[1] = rally.y;
-        this.loc3[2] = rally.z;
-        this.rallyFlag.setLocation(this.loc3);
-        this.rallyFlag.setTeamColor(this.rts?.unitColor(rally.owner) ?? rally.owner); // team-coloured (issue #86)
-        this.rallyFlag.show();
-      } else {
-        this.rallyFlag.hide();
-      }
-    }
-    // Small queue flags at each selected unit's shift-queued order positions.
-    const markers = this.rts?.queueMarkers() ?? [];
-    for (let i = 0; i < markers.length; i++) {
-      const inst = this.queueFlag(i);
-      if (!inst) break;
-      this.loc3[0] = markers[i].x;
-      this.loc3[1] = markers[i].y;
-      this.loc3[2] = markers[i].z;
-      inst.setLocation(this.loc3);
-      inst.setTeamColor(this.rts?.unitColor(markers[i].owner) ?? markers[i].owner); // pooled across owners
-      inst.show();
-    }
-    for (let i = markers.length; i < this.queueFlags.length; i++) this.queueFlags[i].hide();
+    // The selected building's rally flags, and the small waypoint flags at each selected unit's
+    // shift-queued order positions.
+    this.showFlags(this.rallyFlagModel, this.rallyFlags, this.rts?.rallyFlags() ?? []);
+    this.showFlags(this.queueFlagModel, this.queueFlags, this.rts?.queueMarkers() ?? []);
     this.updateAoeCircle();
     this.tickFlashCircles(dt, live);
     // Prune ring overlay entries that weren't repainted this frame.
@@ -13284,7 +13747,7 @@ export class MapViewerScene {
       if (!p.art) continue; // no missile model (still deals delayed damage)
       // The launch NOISE is the shot being fired, and it happens where the shooter stands:
       // an arrow loosed out of unscouted fog must be as silent as the bow that loosed it
-      // (rts.playImpacts gates the shooter's own gunshot by the same test). The MODEL is
+      // (rts.playNoises gates the shooter's own gunshot by the same test). The MODEL is
       // still created — a missile is the one effect that travels, so it is hidden and shown
       // per frame as it crosses the fog line rather than being dropped at birth.
       if (this.pointVisible(p.x, p.y) && this.rts!.swarmSoundDue(p.art, "launch")) this.sounds?.playMissile(p.art, "launch", { x: p.x, y: p.y, z: this.rts!.floorAt(p.x, p.y) + p.z }); // fire/whoosh/gunshot as it launches
@@ -13325,8 +13788,8 @@ export class MapViewerScene {
       this.loc3[2] = this.rts!.groundHeightAt(p.x, p.y) + p.z; // per-projectile launch→impact height
       const floor = this.rts!.floorAt(p.x, p.y); // …and never through a deck: a rock coming down on the cone that threw it
       if (floor > this.loc3[2]) this.loc3[2] = floor;
-      // A phone's 20 Hz sim: the missile is drawn between its last two step positions too.
-      if (this.simHz !== SIM_HZ) {
+      // The missile is drawn between its last step positions, as the bodies are.
+      if (this.simHz < CLIENT_HZ) {
         let g = this.projectileLerp.get(id);
         if (!g) {
           const p0 = Float32Array.from(this.loc3);
@@ -13415,14 +13878,14 @@ export class MapViewerScene {
     // same rule. Healing Spray's bottles are why: `SNDXSHSI` on HealBottleMissile.mdx's Death
     // (AnimLookups SHSI → "HealingSprayImpact" → HealingSprayDeath1.wav) is the splash of each
     // wave landing, and the bottles are thrown at a SPOT (SimWorld.spawnSpotMissile), so no
-    // HIT ever comes to voice them the way rts.playImpacts voices an arrow. Nothing else plays
+    // HIT ever comes to voice them the way rts.playNoises voices an arrow. Nothing else plays
     // an S event, so this cannot double one (Sounds.playModelSpellEventsIn).
     if (art && this.pointVisible(x, y)) this.sounds?.playModelSpellEventsIn(art, "death", { x, y, z: this.rts!.floorAt(x, y) + z });
     const inst = this.projectileInsts.get(id);
     if (!inst) return;
     this.projectileInsts.delete(id);
     // A burst on ground nobody can see is somebody else's fight — drawn, and heard, for us.
-    // The impact's own noise rings out through rts.playImpacts, which asks the same question
+    // The impact's own noise rings out through rts.playNoises, which asks the same question
     // of the blow that landed; this is its visual half.
     // A model with several bursts plays any of them (the rocket has three, each its own crater).
     const deaths = this.pointVisible(x, y) ? inst.model.sequences.flatMap((s, i) => (/death/i.test(s.name) ? [i] : [])) : [];
@@ -13832,10 +14295,11 @@ export class MapViewerScene {
    * Two things keep it from juddering, and both are about the follow agreeing with the world
    * it is following rather than about filtering harder:
    *
-   * 1. **It moves on the SIM's clock, not the render one.** Units are drawn straight from sim
-   *    positions — there is no interpolation between steps (see SIM_HZ) — so on screen they
-   *    advance in whole SIM_DT jumps at 60 Hz however fast the display runs. A focus eased on
-   *    the frame's `dtMs` therefore covers a different distance than the unit did, every frame,
+   * 1. **It moves on the clock the BODY is drawn on.** Bodies glide between the sim's steps
+   *    (RtsController.interpolate), so that is the frame's own game time (`drawnStep`) and the
+   *    drawn position; on a LAN client they stand on its whole 60 Hz steps, and there it is
+   *    `lastSimStep`. This was found when every match drew whole steps: a focus eased on
+   *    the frame's `dtMs` covered a different distance than the unit did, every frame,
    *    and the unit slides back and forth against the middle of the screen. It is invisible
    *    while the display happens to BE 60 Hz and one step lands per frame; on anything faster
    *    (or with vsync off) frames outnumber steps and it is the whole of the jitter. Measured
@@ -13868,7 +14332,8 @@ export class MapViewerScene {
    *  spring rather than an ease); see followHeld's comment for why. They are mutually
    *  exclusive, so the one velocity between them is one follow's. */
   private easeFocusTo(c: readonly [number, number]): void {
-    const dt = this.lastSimStep / 1000; // seconds of GAME time, 0 while the sim is stopped
+    // Seconds of GAME time the body moved on by in this frame's picture, 0 while the sim is stopped.
+    const dt = (this.simHz < CLIENT_HZ ? this.drawnStep : this.lastSimStep) / 1000;
     if (dt <= 0) return; // a paused/held world doesn't move, so neither does the camera
     const w = 1000 / FOLLOW_TAU_MS;
     const decay = Math.exp(-w * dt);
@@ -13905,7 +14370,7 @@ export class MapViewerScene {
       this.cameraRide = null; // it died, or was consumed/loaded away — there is nothing to ride
       return;
     }
-    this.easeFocusTo([u.x, u.y]);
+    this.easeFocusTo([this.rts!.drawnX(u), this.rts!.drawnY(u)]);
   }
 
   /** Let go of a Ctrl+C lock (the player moved the camera themselves, or a script took it).
@@ -14362,6 +14827,7 @@ export class MapViewerScene {
   private mountHud(): void {
     this.hud?.dispose();
     const ui = document.getElementById("ui") ?? document.body;
+    if (this.rulesHere) return this.mountScriptUi(ui); // no console where there is nobody to look at one
     // The dim that says "stopped", laid down BEFORE anything else goes into `#ui` so every
     // piece of interface built below paints over it. `#ui` is the layer above both the map
     // canvas and the world overlays (z-index 3 vs 0 and 2), so one element parked at the
@@ -14399,6 +14865,7 @@ export class MapViewerScene {
       },
       selection: () => this.rts?.selectedInfo() ?? null,
       selectionId: () => this.rts?.selectionKey() ?? null,
+      panelStamp: () => this.rts?.panelStamp() ?? 0,
       dots: () => this.rts?.dots() ?? [],
       allyColorMode: () => this.rts?.allyColorMode() ?? 0,
       cycleAllyColorMode: () => this.rts?.cycleAllyColorMode() ?? 0,
@@ -14527,8 +14994,8 @@ export class MapViewerScene {
         this.rts?.selectSingle(simId);
         this.rts?.selectionAction();
       },
-      tryTargetArmedAt: (simId) => this.rts?.tryTargetArmedAt(simId) ?? false,
-      tryTargetArmedAtHero: (index) => this.rts?.tryTargetArmedAtHero(index) ?? false,
+      tryTargetArmedAt: (simId, queued) => this.rts?.tryTargetArmedAt(simId, queued) ?? false,
+      tryTargetArmedAtHero: (index, queued) => this.rts?.tryTargetArmedAtHero(index, queued) ?? false,
       tryTargetArmedAtPortrait: () => this.rts?.tryTargetArmedAtPortrait() ?? null,
       cycleFocus: (reverse) => this.rts?.cycleFocus(reverse),
       cycleIdleWorker: () => {
@@ -14646,6 +15113,7 @@ export class MapViewerScene {
         this.rts?.useInventorySlot(slot);
         this.hud?.setArmed(!!this.rts?.orderMode); // armed if this began a point-use targeting
       },
+      pocketTakesPress: (slot) => !!this.rts?.pocketTakesPress(slot),
       moveInventory: (slot, queued) => {
         // Picking an item UP to carry it is a click like any other press on the console, and
         // sounds like one — `Sound\Interface\MouseClick1.wav` and `MouseClick2.wav`, the pair the
@@ -14663,11 +15131,7 @@ export class MapViewerScene {
       minimapBlight: () => this.minimapBlight(),
       consoleSkinned: () => this.consoleSkinned(),
       skinPath: (key) => this.skinPath(key),
-      cheat: (kind) => {
-        const on = this.rts?.cheat(kind) ?? false;
-        this.matchLog?.event(`cheat ${kind}${kind === "fastbuild" || kind === "godmode" || kind === "nodefeat" || kind === "controlall" ? (on ? " on" : " off") : ""}`);
-        return on;
-      },
+      cheat: (kind) => this.cheat(kind),
       speedBoost: (factor) => (factor === undefined ? this.speedBoost : this.setSpeedBoost(factor)),
       matchSeed: () => this.matchSeed ?? null,
       cheatSelected: (kind) => this.rts?.cheatSelected(kind),
@@ -14748,12 +15212,18 @@ export class MapViewerScene {
       onExitProgram: () => (isDesktopApp() ? exitApp() : endGame(false)),
       // (In a LAN match the window's close says `leave` to the room before it goes — main.ts
       // `onShellClosing` — so leaving this way is a departure, never a dropped connection.)
-      // Pause Game / Resume Game — ONE button, and in a LAN match the request crosses the
-      // wire before anything here moves (see `askPause`).
+      // Pause Game and Resume Game: two buttons that each ask for ONE thing, never for "the other
+      // state" (EscMenuActions.onResume). In a LAN match the request crosses the wire before
+      // anything here moves (see `askPause`), and one the match already answers is ignored there.
       onPause: () => {
         this.gameMenu?.hide();
         this.syncPanelPause();
-        this.askPause(!this.playerPaused);
+        this.askPause(true);
+      },
+      onResume: () => {
+        this.gameMenu?.hide();
+        this.syncPanelPause();
+        this.askPause(false);
       },
       isPaused: () => this.playerPaused,
       // …and only where somebody else is on the clock: a player's pause is a MULTIPLAYER
@@ -14804,14 +15274,13 @@ export class MapViewerScene {
       isAlly: (other) => this.rts?.playersAreCoAllied(this.localPlayer, other) ?? false,
       get: (other, type) => this.rts?.getPlayerAlliance(this.localPlayer, other, type) ?? false,
       set: (other, type, value) => {
-        // An input the command door never sees, so the replay takes it here (game/replay.ts).
-        this.replayRecorder?.push({ k: "ally", p: this.localPlayer, other, type, on: value });
-        this.rts?.setPlayerAlliance(this.localPlayer, other, type, value);
+        this.setAlly(this.localPlayer, other, type, value);
+        this.askRules("ally", other, type, value);
       },
       stash: () => this.rts?.stashFor(this.localPlayer) ?? { gold: 0, lumber: 0 },
       trade: (other, gold, lumber) => this.giveResources(other, gold, lumber),
       resourceClick: () => this.sounds?.playUi("InterfaceClick"),
-      mutable: () => !!this.rts?.matchLinkHandle,
+      mutable: () => !!this.rts?.matchLinkHandle && !this.rules,
       isMuted: (p) => this.mutedPlayers.has(p),
       setMuted: (p, on) => void (on ? this.mutedPlayers.add(p) : this.mutedPlayers.delete(p)),
       // A LAN client cannot write: see AllianceModel.writable.
@@ -14893,7 +15362,7 @@ export class MapViewerScene {
    */
   private get cheatsAllowed(): boolean {
     // Not while watching a replay: a cheat now would change a match that was already played.
-    return !!this.rts && !this.rts.networked && !this.replayPlayback;
+    return !!this.rts && (!this.rts.networked || this.rts.alone) && !this.replayPlayback;
   }
 
   /**
@@ -15045,6 +15514,7 @@ export class MapViewerScene {
     line = saidLine(line);
     this.chatHistory.push(line);
     if (this.chatHistory.length > MapViewerScene.CHAT_HISTORY_MAX) this.chatHistory.shift();
+    this.chatDialog?.refresh(); // the panel may be open: Enter talks over it
     // Chat has a display of ITS OWN (the engine's CChatDisplay / ORIGIN_FRAME_CHAT_MSG), not
     // the message area the trigger text uses — a line of chat must never shove the map's own
     // messages up the screen. It expires the same way: WC3 holds it a while, then lets it go.
@@ -15189,10 +15659,11 @@ export class MapViewerScene {
    * And only ever to an ALLY: the dialog greys an enemy's fields, and this is the last door
    * before the stash (issue #217).
    */
-  private giveResources(other: number, gold: number, lumber: number): void {
-    if (!this.rts?.playersAreCoAllied(this.localPlayer, other)) return;
-    this.replayRecorder?.push({ k: "give", p: this.localPlayer, other, gold, lumber }); // as `ally`
-    this.transferResources(this.localPlayer, other, gold, lumber);
+  private giveResources(other: number, gold: number, lumber: number, from = this.localPlayer): void {
+    if (!this.rts?.playersAreCoAllied(from, other)) return;
+    if (this.rules) return this.askRules("give", other, gold, lumber);
+    this.replayRecorder?.push({ k: "give", p: from, other, gold, lumber }); // as `ally`
+    this.transferResources(from, other, gold, lumber);
   }
 
   /**
@@ -15315,16 +15786,18 @@ export class MapViewerScene {
    * The colour a signal is drawn in on THIS machine, read off this machine's Ally Color Mode —
    * the viewer's setting, not the signaller's. In mode 1 (player colours) it is the signaller's
    * own colour, so two allies marking two places are told apart. From mode 2 up the minimap is
-   * filtered, and a signal takes the tone a dot of the same player would: `FogColorPlayer` for
-   * your own and `FogColorAlly` for an ally's (`UI\MiscData.txt` [FogOfWar], A-R-G-B).
+   * filtered, and an ally's takes the tone their dots do: `FogColorAlly` (`UI\MiscData.txt`
+   * [FogOfWar], A-R-G-B). YOUR OWN is the colour your units wear in the world, which is your player
+   * colour until mode 3 makes it blue — not the white your dots have on the minimap in every mode,
+   * which says nothing of whose ping it is (the developer's ruling). A watcher has no allies, and
+   * sees the per-team colours its dots have.
    */
   private signalColor(from: number): [number, number, number] {
-    const mode = this.rts?.allyColorMode() ?? 0;
-    if (mode === 0) {
-      const [r, g, b] = teamColorRgb(this.vfs, this.rts?.playerColor(from) ?? from);
-      return [r, g, b];
-    }
-    const [, r, g, b] = from === this.localPlayer ? MINIMAP.FogColorPlayer : MINIMAP.FogColorAlly;
+    const rts = this.rts;
+    if (!rts) return teamColorRgb(this.vfs, from);
+    if (from === this.localPlayer) return teamColorRgb(this.vfs, rts.unitColor(from));
+    if (rts.allyColorMode() === 0 || rts.isObserving()) return teamColorRgb(this.vfs, rts.dotColor(from));
+    const [, r, g, b] = MINIMAP.FogColorAlly;
     return [r, g, b];
   }
 
@@ -15596,6 +16069,7 @@ export class MapViewerScene {
    */
   private tickSuspend(): void {
     const now = performance.now();
+    this.watchHost(now);
     if (this.waitingFor.size && !this.rts?.frozenClient && !this.matchEnded) {
       const due = [...this.waitingFor].filter(([, at]) => now >= at).map(([seat]) => seat);
       if (due.length) {
@@ -15664,15 +16138,67 @@ export class MapViewerScene {
     return { name: this.colouredName(seat), color: teamColorCss(this.vfs, this.rts?.playerColor(seat) ?? seat) };
   }
 
+  /**
+   * Every frame: keep the probe going, and on a client notice a host that has STOPPED TALKING.
+   *
+   * A host that crashes closes its wire and is heard of at once. One that loses its power, its
+   * cable or its mind closes nothing: the wire stays open with nobody on it, and the match stood
+   * still for ever. So after `HOST_QUIET_S` without a word we wait on the host as for any dropped
+   * wire, and dial it again. No answer is the lobby's to rule on (`LanLobby.hostIsGone`); a server
+   * that lets us back in to a host who STILL says nothing is ours: the host is gone.
+   */
+  private watchHost(now: number): void {
+    const dt = (now - (this.watchedAt || now)) / 1000;
+    this.watchedAt = now;
+    const link = this.rts?.matchLinkHandle;
+    if (!link) return;
+    link.tickPing(dt);
+    if (!this.rts?.frozenClient || this.rules || !link.hostBeats || this.matchEnded || this.startHeld) return;
+    if (link.hostWords !== this.hostWords) {
+      this.hostWords = link.hostWords;
+      this.quietFor = 0;
+      if (this.hostQuiet) this.linkDownAt = null;
+      this.hostQuiet = false;
+      return;
+    }
+    // Our wire is known to be down: its silence says nothing about the host.
+    if (this.linkDownAt !== null && !this.hostQuiet) return void (this.quietFor = 0);
+    // Counted in frames, each worth little: a page that was itself asleep has mail waiting.
+    this.quietFor += Math.min(dt, 0.25);
+    if (!this.hostQuiet) {
+      if (this.quietFor < MapViewerScene.HOST_QUIET_S) return;
+      this.hostQuiet = true;
+      this.quietFor = 0;
+      this.linkDownAt = now;
+      this.wireBack = !link.hostSilent();
+    } else if (!this.wireBack) this.quietFor = 0;
+    else if (this.quietFor >= MapViewerScene.WAIT_FOR_DROPPED_S) {
+      this.showMatchOver();
+      link.endMatch();
+    }
+  }
+  /** Seconds without a word from the host before the match stops to ask after it. Ours: it speaks
+   *  at least once a second. */
+  private static readonly HOST_QUIET_S = 5;
+  private watchedAt = 0;
+  private hostWords = 0;
+  private quietFor = 0;
+  /** We are waiting on a host that went quiet, and have got back to its server since. */
+  private hostQuiet = false;
+  private wireBack = false;
+
   /** OUR connection dropped (LanLobby `onLinkLost`): stop, and say why, while it re-dials. */
   linkLost(): void {
     if (this.matchEnded) return;
     this.linkDownAt = performance.now();
+    this.wireBack = false;
   }
 
-  /** …and it is back: carry on. The host's catch-up snapshot puts the world right. */
+  /** …and it is back: carry on — at the host's first word, if it is the host we lost
+   *  (`watchHost`). Its catch-up snapshot puts the world right. */
   linkRestored(): void {
-    this.linkDownAt = null;
+    this.wireBack = true;
+    if (!this.hostQuiet) this.linkDownAt = null;
   }
 
   /**
@@ -15751,7 +16277,7 @@ export class MapViewerScene {
     } else {
       // MeleeVictoryDialogBJ: "%s was victorious." from the winner, then the screen, to
       // bj_victoryDialogSound ("QuestCompleted", blizzard.j InitBlizzardGlobals).
-      this.announce(fillSlots(s("PLAYER_VICTORIOUS", "%s was victorious."), [this.playerLabel(this.localPlayer)]));
+      this.announce(fillSlots(s("PLAYER_VICTORIOUS", "%s was victorious."), [this.colouredName(this.localPlayer, true)]));
       this.remoteDialog = {
         handleId: -1, message: s("GAMEOVER_VICTORY_MSG", "Victory!"),
         buttons: [
@@ -16236,7 +16762,7 @@ export class MapViewerScene {
    *    (`togglePanel` tests that first), and so do Done, Escape and Return to Game.
    *  • **The match is STOPPED.** Everything on this strip is a thing you do while a game runs.
    *    The Game Menu survives this one alone, because `GlobalStrings.fdf` keeps
-   *    `KEY_RESUME_GAME` next to `KEY_PAUSE_GAME` for one and the same `PauseButton` — the only
+   *    `KEY_RESUME_GAME` next to `KEY_PAUSE_GAME` for one and the same slot on it — the only
    *    way out of a pause is inside that panel, and greying it would strand the match.
    *
    * And one that is about the MAP rather than the moment: **a map with no quests** (every
@@ -16252,6 +16778,23 @@ export class MapViewerScene {
     if (this.modalUp) for (const p of MapViewerScene.ALL_PANELS) dead.add(p);
     else if (this.hardPaused) for (const p of MapViewerScene.ALL_PANELS) if (p !== "menu") dead.add(p);
     return dead;
+  }
+
+  /**
+   * The desktop window is being closed and nobody has said they are sure (Alt+F4, the title bar's
+   * X): F10's own Exit Program box, without the walk through F10 → End Game to reach it. True when
+   * it is up and the window should stay; false when there is no match to leave, and the window may go.
+   *
+   * It outranks the rules `togglePanel` keeps. A letterboxed cinematic refuses every other panel,
+   * but a window that is closing is asking now, whatever is playing (`syncHudVisible` leaves this
+   * one box up, and `cine-on` gives the cursor back while it is). A loading screen is not a match yet.
+   */
+  askExitProgram(): boolean {
+    if (!this.gameMenu || !this.rts || this.startHeld || this.loadingScreenUp) return false;
+    if (!this.gameMenu.visible) this.closePanels(); // the Quest Log, Allies, Chat: one modal at a time
+    const up = this.gameMenu.askExit();
+    this.syncPanelPause();
+    return up;
   }
 
   /** Shut every console panel. Idempotent — each panel's own `hide` is. */
@@ -16306,6 +16849,7 @@ export class MapViewerScene {
    */
   private forgetLoadingInput(): void {
     this.keys.clear();
+    this.pointerInWindow = false; // the middle is not where a real mouse IS, until it says so (refreshHover)
     if (this.rts) this.rts.subgroupOrders = false;
     this.dragging = false;
     this.midPanning = false;
@@ -16318,9 +16862,6 @@ export class MapViewerScene {
     this.lastMouse.y = this.canvas.clientHeight / 2;
     this.showScrollArrow(0, 0);
     centreGamepadCursor(this.lastCursor.x, this.lastCursor.y);
-    // …and from here the pointer stays in the game: a fullscreen match in the desktop app locks
-    // it and draws the cursor itself, starting in that same middle (ui/mouseConfine.ts).
-    setMouseConfine(true, this.lastCursor.x, this.lastCursor.y);
   }
 
   holdAtStart(on: boolean): void {
@@ -16373,7 +16914,7 @@ export class MapViewerScene {
    * nothing here can leave the world stopped behind something that is no longer there.
    */
   private syncPanelPause(): void {
-    this.panelPaused = this.singlePlayer && this.modalUp;
+    this.panelPaused = this.rulesHere ? this.pageHolds : this.singlePlayer && this.modalUp;
   }
 
   // --- the player's pause (F10 → Pause Game) ------------------------------------------
@@ -16403,6 +16944,7 @@ export class MapViewerScene {
    * So a client only asks; what actually stops the game is the host's ruling coming back.
    */
   private askPause(on: boolean): void {
+    if (on === this.playerPaused) return; // somebody got there first, and the ruling is already here
     const link = this.rts?.matchLinkHandle;
     if (link && this.rts?.frozenClient) {
       link.askToPause(on);
@@ -16420,7 +16962,9 @@ export class MapViewerScene {
    * Only PAUSING costs a timeout, for the same reason.
    */
   private rulePause(player: number, on: boolean): void {
-    if (on === this.playerPaused) return; // already there; a second ask is not a second pause
+    // Already there. A second ask is not a second pause, and a second player's Resume, pressed
+    // while the first one's was still on its way, is not a pause either (docs/pause.md).
+    if (on === this.playerPaused) return;
     // Timeouts are counted only where somebody else is waiting on you. A solo match spends
     // none — which is why the game ships a second notify line with no tally in it
     // (`PAUSE_GAME_NOTIFY_NO_TIMEOUT`) for exactly that case.
@@ -16488,6 +17032,7 @@ export class MapViewerScene {
     // From what is on screen THIS frame — a script's dialog comes and goes without anybody
     // touching a key, so the panel pause cannot be left to the two call sites that toggle one.
     this.syncPanelPause();
+    this.gameMenu?.syncPause(); // another player may have stopped or started it under an open menu
     const on = this.paused;
     if (on !== this.pauseUiOn) {
       this.pauseUiOn = on;
@@ -16584,7 +17129,9 @@ export class MapViewerScene {
     // A panel that was already open when the bars came down goes with the console. Leaving
     // it up would float the Quest Log over the film — and the Game Menu holds the sim
     // PAUSED, which would stop the cinematic the player is watching dead.
-    if (!this.interfaceShown) this.closePanels();
+    // The one that stays is the Exit Program box the WINDOW asked for (`askExitProgram`): this
+    // runs on every change to the interface, and a question about closing the game is not the film's.
+    if (!this.interfaceShown && !this.gameMenu?.askingExit) this.closePanels();
   }
 
   /** Put a dialog on screen — or take it down — and with it the MOUSE (issue #104).
@@ -18356,8 +18903,9 @@ export class MapViewerScene {
   /** The command card's button click: UISounds.slk `InterfaceClick` = Sound\Interface\MouseClick1.wav,
    *  a UI sound on this client alone (no position). Played for EVERY press of a command — the
    *  button being pressed, not the order being confirmed on the map — so a Move, a Hold Position,
-   *  a spell that then waits for its target, a passive and a greyed button all click alike — but
-   *  not a skill the learn page will not let the hero take (CommandButton.silent). */
+   *  a spell that then waits for its target and a greyed button all click alike — but not a
+   *  PASSIVE, which is no button at all (as in the original), nor a skill the learn page will not
+   *  let the hero take (CommandButton.silent). */
   private commandClick(): void {
     this.sounds?.unlock(); // the press is the gesture that may open the audio context — unlock FIRST
     this.sounds?.playUi("InterfaceClick");
@@ -19327,9 +19875,14 @@ export class MapViewerScene {
     const sheet = bytes ? blpToCanvas(bytes) : null;
     if (!sheet) return;
     this.cursorSheet = sheet; // reused to build the target reticle (row 2) + tinted hand
-    this.reticleImgs.clear();
-    this.handImgs.clear();
-    this.overlayCursors.clear();
+    // The baked cursors are good for as long as the sheet is the same file, match after match.
+    if (!sameBytes(this.cursorBytes, bytes)) {
+      this.cursorBytes = bytes;
+      this.reticleImgs.clear();
+      this.handImgs.clear();
+      this.overlayCursors.clear();
+    }
+    void this.bakeOverlayCursors();
     // The sheet is a grid of animation frames; the top-left cell is the idle
     // pointer. Cells are one-eighth of the sheet width, blown up by cursorPx.
     const cell = Math.round(sheet.width / 8);
@@ -19364,32 +19917,25 @@ export class MapViewerScene {
       this.cursorStyleEl = document.createElement("style");
       document.head.appendChild(this.cursorStyleEl);
     }
-    // Normal = the WC3 arrow everywhere. The reticle and the recoloured hand are REAL cursors
-    // too, swapped in through --ow3-reticle-cursor / --ow3-hand-cursor (updateReticle); the DOM
-    // stand-ins left, the scroll chevron and the carried item, hide it instead.
-    //  - `reticle-on` (a TINTED cursor: the hover HAND, or the armed reticle over a target) only
-    //    ever happens over the map, so it's scoped to the canvas and HUD buttons don't wear it.
-    //  - `armed-on` (an armed order's target reticle) is body-wide: in WC3 the reticle
-    //    IS the cursor while an order is armed, over the console too. Scoping this one
-    //    to #map was the bug — hovering the HUD showed the reticle AND the hand.
+    // Normal = the WC3 arrow everywhere. Everything that takes its place during play is put on
+    // the one element under the pointer instead of being a rule here (syncPointerCursor, and
+    // ui/pointerCursor.ts for what a body-wide rule cost):
+    //  - a TINTED cursor (the hover HAND, or the armed reticle over a target) only ever happens
+    //    over the map, so HUD buttons don't wear it.
+    //  - an armed order's target reticle is screen-wide: in WC3 the reticle IS the cursor while
+    //    an order is armed, over the console too.
+    //  - an item being moved ("HoldItem", the gauntlet CLOSES around what you picked up) and the
+    //    edge-pan chevron are DOM, and ARE the cursor while they are up — the model hides every
+    //    other geoset during its "Scroll *" sequences — so the pointer itself is `none`.
     //  - `cine-on` is the letterbox: WC3 draws no cursor at all while a cinematic is running,
     //    and it is the whole screen's rule — the console is gone, and the mouse with it.
     //    …UNLESS a dialog is up (`dialog-on`, issue #104). A dialog is buttons, and a
     //    cinematic that raises one has just asked the player to click something — so the
-    //    cursor comes back for as long as it is on screen, and goes again with it.
-    //  - `carrying-item` is the model's "HoldItem": the gauntlet CLOSES around what you
-    //    picked up. Both halves of it are DOM (updateCarriedItem), so this rule only has to
-    //    get the pointer out from in front of them. Body-wide, because every drop target (another slot,
-    //    the ground, an allied hero) is somewhere else on the screen.
-    //  - `scroll-on` is the edge-pan chevron, which IS the cursor while it is up — the
-    //    model hides every other geoset during its "Scroll *" sequences.
+    //    cursor comes back for as long as it is on screen, and goes again with it. The same for
+    //    the Exit Program box Alt+F4 raises (`game-menu-open`), the one panel a cinematic allows.
     this.cursorStyleEl.textContent =
       `body.in-game, body.in-game * { cursor: ${rule} !important; }\n` +
-      `body.in-game.carrying-item, body.in-game.carrying-item * { cursor: none !important; }\n` +
-      `body.in-game.reticle-on #map { cursor: var(--ow3-hand-cursor) !important; }\n` +
-      `body.in-game.armed-on, body.in-game.armed-on * { cursor: var(--ow3-reticle-cursor) !important; }\n` +
-      `body.in-game.scroll-on, body.in-game.scroll-on * { cursor: none !important; }\n` +
-      `body.in-game.cine-on:not(.dialog-on), body.in-game.cine-on:not(.dialog-on) * { cursor: none !important; }`;
+      `body.in-game.cine-on:not(.dialog-on, .game-menu-open), body.in-game.cine-on:not(.dialog-on, .game-menu-open) * { cursor: none !important; }`;
   }
 
   /** `count` consecutive cells of the sheet's `row`, starting at `col`, laid side by side in
@@ -19494,13 +20040,17 @@ export class MapViewerScene {
    *  behind it — the reticle you aim with visibly trailed the mouse. A real cursor is drawn by the
    *  OS wherever the pointer IS. What that costs is the pulse: a cursor cannot run a CSS animation,
    *  so it is baked into stills (HAND_PULSE; the reticle's own frames) and stepped on the wall clock. The
-   *  resting teal reticle is always one still, and that one is the rule the whole document inherits
-   *  (setOverlayCursor). Empty until the cursor sheet loads. */
+   *  resting teal reticle is always one still. Empty until the cursor sheet loads. */
   private overlayCursor(kind: "reticle" | "hand", colorKey: ReticleTint): string {
     const now = performance.now();
     const frame = colorKey === "teal" ? -1
       : kind === "reticle" ? Math.floor(now / RETICLE_FRAME_MS) % RETICLE_FRAMES
       : Math.floor((now % PULSE_MS) / (PULSE_MS / HAND_PULSE.length));
+    return this.bakedCursor(kind, colorKey, frame);
+  }
+
+  /** One still of `overlayCursor`, baked on first asking and kept. */
+  private bakedCursor(kind: "reticle" | "hand", colorKey: ReticleTint, frame: number): string {
     const key = `${kind}:${colorKey}:${frame}`;
     const cached = this.overlayCursors.get(key);
     if (cached !== undefined) return cached;
@@ -19521,25 +20071,47 @@ export class MapViewerScene {
     return rule;
   }
 
-  /** Point the resting reticle's or the map's pulsing cursor's custom property at `rule`. Written
-   *  only when it changes: this runs every frame, and a custom property is inherited by everything
-   *  under the element that holds it, so every write is a style recalc of that whole subtree.
-   *
-   *  Which is why the two live on different elements. The resting RETICLE is body-wide (`armed-on`),
-   *  so its property has to sit on <body> — and it never changes during an aim. A PULSING cursor, the
-   *  hand or the reticle over a target, steps sixteen writes a second for as long as something is
-   *  hovered, and hover only ever happens over the map, so its property sits on the map CANVAS, which
-   *  has no children: a step restyles one element instead of the ~940 in the document. */
-  private setOverlayCursor(kind: "reticle" | "hand", rule: string): void {
-    if (kind === "reticle") {
-      if (rule === this.reticleCursorRule) return;
-      this.reticleCursorRule = rule;
-      document.body.style.setProperty("--ow3-reticle-cursor", rule);
-    } else {
-      if (rule === this.handCursorRule) return;
-      this.handCursorRule = rule;
-      this.canvas.style.setProperty("--ow3-hand-cursor", rule);
+  /** Bake every still the reticle and the hand will wear, behind the loading screen. One is some 26
+   *  PNG encodes (the image and its edge crops, `cursorImageValue`), ~12 ms on the dev box, and
+   *  there are 49: baked on first showing, the first pulse over each colour of target dropped
+   *  frames eight times running, just as the player was taking aim. One to a task, so the load's
+   *  own work goes on between them; one asked for before its turn is still baked on the spot. */
+  private async bakeOverlayCursors(): Promise<void> {
+    const run = ++this.cursorBake;
+    if (this.headless) return;
+    const stills: Array<["reticle" | "hand", ReticleTint, number]> = [["reticle", "teal", -1]];
+    for (const tint of ["green", "red", "yellow"] as const) {
+      for (let f = 0; f < RETICLE_FRAMES; f++) stills.push(["reticle", tint, f]);
+      for (let f = 0; f < HAND_PULSE.length; f++) stills.push(["hand", tint, f]);
     }
+    for (const [kind, tint, frame] of stills) {
+      if (this.overlayCursors.has(`${kind}:${tint}:${frame}`)) continue;
+      this.bakedCursor(kind, tint, frame);
+      await new Promise((next) => setTimeout(next, 0));
+      if (run !== this.cursorBake) return; // the match was left, or another sheet laid over this one
+    }
+  }
+
+  /** What the pointer is over: the last element a `pointerover` named, or, when the page has taken
+   *  that one out from under it, whatever is there now. Null for the gamepad's veil, whose own
+   *  `cursor: none` stands (ui/gamepad.ts). */
+  private pointerElement(): Element | null {
+    if (this.pointerEl && !this.pointerEl.isConnected) this.pointerEl = null;
+    if (!this.pointerEl && this.pointerInWindow) this.pointerEl = document.elementFromPoint(this.lastCursor.x, this.lastCursor.y);
+    return this.pointerEl?.id === "gamepad-veil" ? null : this.pointerEl;
+  }
+
+  /** Put the right cursor on the element under the pointer (ui/pointerCursor.ts). Asked every frame
+   *  and the moment the pointer crosses to another element, so none is ever seen in the last one's. */
+  private syncPointerCursor(): void {
+    const el = this.pointerElement();
+    const rule = pointerCursorFor({
+      cinematic: !this.interfaceShown && !this.dialogUp && !this.gameMenu?.visible,
+      replaced: this.carryPx > 0 || (!!this.scrollArrow && !this.scrollArrow.hidden),
+      armed: this.armedCursor,
+      map: this.mapCursor,
+    }, el === this.canvas);
+    this.pointerCursor.wear(el as HTMLElement | SVGElement | null, rule);
   }
 
   /** Decode a BLP to a cached data URL for DOM use (icons). */
@@ -19860,9 +20432,9 @@ export class MapViewerScene {
     // …and gives it back when that record goes (the raise itself is below the frozen gate).
     if (this.rts?.frozenClient) this.releaseMineWidgets(world);
     for (const it of this.rts?.drainSnapshotItemSpawns() ?? []) void this.spawnItemModel(it.id, it.itemId);
-    // died=false: the applier removing an item means "no longer sent" (picked up, or eyes
-    // left it) — there is no death burst to play.
-    for (const id of this.rts?.drainSnapshotItemRemovals() ?? []) this.removeItemModel(id, false);
+    // An item the payload no longer carries was picked up or left our sight, and simply goes —
+    // unless the host says it DIED there (WorldSnapshot.itemDeaths), which plays its burst.
+    for (const r of this.rts?.drainSnapshotItemRemovals() ?? []) this.removeItemModel(r.id, r.died);
     // Missiles the payload carries (a frozen client's sim launches none of its own): a new
     // one gets its launch sound and streams its model in, exactly like the sim drain below;
     // a vanished one plays its impact burst where it last was — the payload does not say
@@ -19881,8 +20453,8 @@ export class MapViewerScene {
     // A vanished missile's impact burst is NOT drained here: it must beat updateProjectiles'
     // record-gone sweep to the instance, so it is consumed there, before that sweep.
     // A record the payload MORPHED in place (Scout Tower → Arcane Tower) is owed the other
-    // model — the same swap the host's own drainMorphs runs, minus the upgrade chime (that
-    // is the owner's, and remodelUnit's own localPlayer check keeps it so).
+    // model — the same swap the host's own drainMorphs runs. Its chime is a notice of its own
+    // (drainUpgradeCompletions).
     for (const m of this.rts?.drainSnapshotMorphs() ?? []) void this.remodelUnit(m.id, m.to);
     // Mines a script raised (host) or the authority listed that we had no record of (client).
     for (const m of world.drainAddedMines()) void this.raiseScriptMine(m);
@@ -19908,14 +20480,8 @@ export class MapViewerScene {
     for (const t of world.drainTrained()) {
       const d = this.registry.get(t.unitId);
       if (!d) continue;
-      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, t.rallyX, t.rallyY, d.collision || 16, claimed, moveDomain(d.moveType));
-      const rally = { kind: t.rallyKind, targetId: t.rallyTargetId, x: t.rallyX, y: t.rallyY };
-      // "unit ready" voice on completion — YOUR unit, like the research chime below: on a
-      // LAN host this drain completes other players' trainings too (Phase G item 5).
-      if (t.owner === this.localPlayer) {
-        this.sounds?.play(d.soundSet, "Ready");
-        this.noteSpacebarPoint(t.x, t.y); // "unit trained" is a notification (see noteCompletion)
-      }
+      const [aimX, aimY] = world.rallyAim(t, t.buildingId); // of its FIRST flag, whatever comes after
+      const [sx, sy] = this.trainSpawnSpot(t.buildingId, t.x, t.y, aimX, aimY, d.collision || 16, claimed, moveDomain(d.moveType));
       const buildingId = t.buildingId;
       // The unit belongs to whoever owned the TRAINER, never to this machine's player —
       // `localPlayer` here was playtest bug 4: every peon a client trained came out
@@ -19942,27 +20508,15 @@ export class MapViewerScene {
       // learned ranks, inventory, proper name — and sets the hit points and mana the altar
       // (full / 100) or the tavern (half / none) hands back. Done here, on the tick the unit
       // exists, so nothing ever sees the blank version of it.
-      if (t.reviveOf) {
-        world.reviveFallenHero(simId, t.reviveOf, t.tavern ? "tavern" : "altar");
-        // …and the same one-line "Completed: " the finished building, research and structure
-        // upgrade print (see the completion cues in the frame drain). A revival is the one
-        // job in a queue whose subject already has a NAME the player knows it by, so it is
-        // announced the way the info panel titles it — the given name if it has one, the
-        // class otherwise ("Completed: Uther the Lightbringer"). Read back off the unit
-        // rather than off the job, because the name only landed on it a line ago.
-        // A hero hired at a TAVERN is not a revival: `reviveOf` is only set for one that fell.
-        if (t.owner === this.localPlayer) {
-          const revived = world.units.get(simId);
-          this.announceCompleted(revived?.properName || d.name);
-        }
-      }
+      // How the player hears of either is the frame drain's (`drainTrainedNotices`).
+      if (t.reviveOf) world.reviveFallenHero(simId, t.reviveOf, t.tavern ? "tavern" : "altar");
       // …and walk it to the rally point, but ONLY if this building has one. A `Sellunits`
       // shop does not (see BuildingState.producesUnits): a hired mercenary appears beside the
       // camp and stands there. Sending it to the default point 200 south instead is not just
       // cosmetic — WTii's Unit Tester teleports every bought unit into an arena the moment it
       // enters the shop's region, and a unit still carrying a move order walked straight back
       // out of the arena and across the map to a rally flag it should never have had.
-      if (world.acceptsRally(buildingId)) this.applyRally(simId, rally);
+      if (world.acceptsRally(buildingId)) world.sendToRally(simId, t, buildingId);
       // EVENT_(PLAYER_)UNIT_TRAIN_FINISH (7.17) — raised HERE, not in the sim: the trained
       // unit is born in the renderer (the sim owns no models), and GetTrainedUnit must hand
       // the script the real unit. It fires on completion now, not a model-load later.
@@ -19991,8 +20545,9 @@ export class MapViewerScene {
       // art field at all, and the SND event sits on the arriving unit's Birth clip. Without
       // this a Shadow Hunter planted his ward in total silence.
       // …but not through the fog: a ward planted on ground nobody is watching announces
-      // itself to nobody. (The `summonArt` branch above goes out through the sim's effect
-      // queue, which RtsController.drainFxEffects already gates by the same test.)
+      // itself to nobody. Both go out through the sim's effect queue, which
+      // RtsController.drainFxEffects gates by that test and which crosses to whoever is
+      // watching: this code runs on the rules thread, where there is nobody to hear it.
       // …and never for an ILLUSION. A copy is not a ward whose Birth clip carries its arrival: it
       // is a picture of a unit that already exists, and the sound of it arriving is the CAST's
       // (`[AOmi]` Specialart MirrorImageCaster → SND…AOMC → MirrorImage.wav, played at the cast
@@ -20003,7 +20558,7 @@ export class MapViewerScene {
       // any unit and would have played whatever that unit's model happened to key.
       // It is the Birth clip's event and not "any" A event (playModelBirthSound): the Tornado's
       // model keys its Birth AND its Death, and landed to the sound of dying half the time.
-      else if (!s.illusion && !s.swarm && this.pointVisible(sx, sy)) this.sounds?.playModelBirthSound(d.model, { x: sx, y: sy, z: this.rts!.floorAt(sx, sy) });
+      else if (!s.illusion && !s.swarm) world.emitBirthSoundAt(d.model, sx, sy);
       {
         // A RESURRECTED unit is the one that died, as a revived hero is (see drainTrained above).
         const returns = s.returns && !world.units.has(s.returns) ? s.returns : undefined;
@@ -20082,10 +20637,7 @@ export class MapViewerScene {
         // ATTACK-moving there: [CmdRally]'s own words are "immediately attack move to the targeted
         // area", and a goblin with twelve seconds to live is nothing else.
         const r = su && s.rallyFrom ? world.rallyOf(s.rallyFrom) : null;
-        if (su && r) {
-          if (r.rallyKind === "point") world.issueAttackMove(simId, r.rallyX, r.rallyY);
-          else this.applyRally(simId, { kind: r.rallyKind, targetId: r.rallyTargetId, x: r.rallyX, y: r.rallyY });
-        }
+        if (su && r) world.sendToRally(simId, r, s.rallyFrom!, true);
         // …and a body split off a hurt one is as hurt (SummonRequest.hpFrac — Dismount).
         if (su && s.hpFrac !== undefined) su.hp = Math.max(1, su.maxHp * s.hpFrac);
       }
@@ -20096,7 +20648,7 @@ export class MapViewerScene {
    *  from whichever driver is asking, the rAF frame or the background pump. The F10 game
    *  menu freezes it (units hold; rendering continues); paused time is not owed to the sim.
    *
-   *  FIXED TIMESTEP. The sim advances in whole SIM_DT steps and never in a raw frame
+   *  FIXED TIMESTEP. The sim advances in whole simDt steps and never in a raw frame
    *  delta, so a match is a COUNT OF TICKS rather than a history of one machine's
    *  frame rate. Two things need that: replays, and multiplayer — the host's
    *  authoritative tick number is what a command attaches to and what a snapshot is
@@ -20105,7 +20657,7 @@ export class MapViewerScene {
    *
    *  It also subsumes the old Math.min(dt, 50) clamp (issue #24: at low frame rates a
    *  single huge step made melee units overshoot and "shuffle"). Every step is now
-   *  SIM_DT no matter how bad the frame was; a slow frame just runs more of them, and
+   *  simDt no matter how bad the frame was; a slow frame just runs more of them, and
    *  MAX_STEPS_PER_FRAME caps that so a long stall can't spiral into an ever-growing
    *  catch-up. Dropping the remainder there loses game time, which is the right thing
    *  to lose: the alternative is a death spiral. (With the background pump running, no
@@ -20119,7 +20671,7 @@ export class MapViewerScene {
     if (stopped || this.startHeld) {
       // The script's OWN pause still counts its waits (Interpreter.advanceWaitsOnly — jassbot:
       // TriggerSleepAction keeps ticking under PauseGame, not under a player's pause), so it is
-      // fed here in whole SIM_DT quanta, exactly as a step would feed it: a thread then wakes
+      // fed here in whole simDt quanta, exactly as a step would feed it: a thread then wakes
       // after the same number of quanta on every machine and in a replay, whatever the frame
       // rate. Only when NOTHING ELSE holds the world — a panel, a player's timeout, a dropped
       // link, the replay's own Pause and the start gate all stop the waits with everything else.
@@ -20128,7 +20680,7 @@ export class MapViewerScene {
       if (scriptOnly && this.mapScript && this.simLast) {
         this.scriptPauseAccum += (Math.max(0, now - this.simLast) / 1000) * this.speedRate;
         let quanta = 0;
-        while (this.scriptPauseAccum >= this.simDt && quanta++ < MAX_STEPS_PER_FRAME) {
+        while (this.scriptPauseAccum >= this.simDt && quanta++ < maxStepsAt(this.simHz)) {
           this.scriptPauseAccum -= this.simDt;
           try {
             this.mapScript.interp.advanceWaitsOnly(this.simDt);
@@ -20137,10 +20689,11 @@ export class MapViewerScene {
           }
           if (!this.scriptPaused) break; // the thread lifted it — the next frame steps the world
         }
-        if (quanta > MAX_STEPS_PER_FRAME) this.scriptPauseAccum = 0;
+        if (quanta > maxStepsAt(this.simHz)) this.scriptPauseAccum = 0;
       } else this.scriptPauseAccum = 0;
       this.simLast = now;
       this.lastSimStep = 0; // no game time passed, so a camera following a group holds too
+      this.drawnStep = 0;
       // A world held at the gate still ADOPTS: the loading screen's last stretch is the start
       // preload, and models the map's script spawned are still resolving through it. Seeding
       // is not simulation — it is how a delivered instance becomes a sim unit at all — so a
@@ -20160,14 +20713,15 @@ export class MapViewerScene {
     const dt = this.simLast ? Math.max(0, now - this.simLast) : 1000 / 60;
     this.simLast = now;
     // GAME SPEED (src/data/gameSpeed.ts): real time becomes game time at the rung's rate, and
-    // the steps stay SIM_DT whatever it is — a faster game is more steps per second, never a
+    // the steps stay simDt whatever it is — a faster game is more steps per second, never a
     // longer step, so the sim behaves identically at every speed and only the cadence moves.
     // The catch-up cap grows with the rate, or Fastest would drop steps on any 60 Hz frame.
     this.simAccum += (dt / 1000) * this.speedRate;
+    this.drawnStep = Math.min(dt, 1000 * maxStepsAt(this.simHz) * this.simDt) * this.speedRate;
     // A replay seek owes exactly the steps to its target, and as many of them as one frame's
     // budget affords — the time it costs is the machine's, not the speed's.
     if (seeking) this.simAccum = (this.replaySeekTo! - (this.simTick - this.replayTick0) + 0.5) * this.simDt;
-    const maxSteps = seeking ? Number.MAX_SAFE_INTEGER : Math.ceil(MAX_STEPS_PER_FRAME * Math.max(1, this.speedRate));
+    const maxSteps = seeking ? Number.MAX_SAFE_INTEGER : Math.ceil(maxStepsAt(this.simHz) * Math.max(1, this.speedRate));
     // …and a BOOSTED sim (the Sim Speed cheat, `setSpeedBoost`) is held to a time budget as well
     // as a count: at a few thousand per cent the count alone would let one frame step for
     // seconds and the window would stop answering. `stepCost` is the running cost of one step, so
@@ -20175,7 +20729,7 @@ export class MapViewerScene {
     // A HEADLESS instance has no frame to keep responsive and spends the longer budget (see
     // HEADLESS_FRAME_MS): fewer, longer frames, so less of the wall clock goes to the frame's
     // own bookkeeping between the steps.
-    const budgetEnd = this.speedBoost > 1 || seeking ? now + (this.headless ? MapViewerScene.HEADLESS_FRAME_MS : MapViewerScene.BOOST_FRAME_MS) : Infinity;
+    const budgetEnd = this.speedBoost > 1 || seeking ? now + (this.rules ? MapViewerScene.PAGE_FRAME_MS : this.rulesHere ? MapViewerScene.RULES_FRAME_MS : this.headless ? MapViewerScene.HEADLESS_FRAME_MS : MapViewerScene.BOOST_FRAME_MS) : Infinity;
     // Silent while it races: a minute of fighting in a tenth of a second is noise, not sound.
     if (seeking) this.sounds?.setLoadingGate(true);
     // A phone's step is spread over the frames before the next one (advanceSliced).
@@ -20206,6 +20760,7 @@ export class MapViewerScene {
       this.drawOwed++;
       const lastStep = !(this.simAccum - this.simDt >= this.simDt && steps + 1 < maxSteps)
         || performance.now() + 2 * this.stepCost >= budgetEnd;
+      if (this.rulesHere) this.rts?.holdPayload(!lastStep);
       // The step only; the drawing half waits for the map script below (RtsController.syncDrawn).
       this.rts?.tick(this.simDt, 0); // sim runs in seconds
       this.stepStage = "post";
@@ -20301,12 +20856,12 @@ export class MapViewerScene {
    * between the last two FINISHED steps (`lerpAlpha`), so the slicing never shows.
    *
    * Only where nothing has to agree with it step by step: a game of its own, not a replay, not a
-   * race (`simHz` is already SIM_HZ in a networked match), and no replay is recorded of it
+   * race, not a networked match, and no replay is recorded of it
    * (an input between two slices has no single place in a step to be written at).
    */
   private slicing(): boolean {
     if (this.sliced) return true; // a step in progress is finished as it began
-    return this.simHz !== SIM_HZ && mobilePerf() && !perfFlag("noslice") && !this.replayPlayback && this.speedBoost <= 1 && !this.rts?.frozenClient && !this.rts?.networked;
+    return this.simHz < CLIENT_HZ && mobilePerf() && !perfFlag("noslice") && !this.replayPlayback && this.speedBoost <= 1 && !this.rts?.frozenClient && !this.rts?.networked;
   }
   /** The step in progress: its units still owed their turns, or only its end. */
   private sliced: { phase: "units" | "end" } | null = null;
@@ -20622,7 +21177,7 @@ export class MapViewerScene {
   /** The match's Game Speed, and whether this machine may change it — never in a networked
    *  match, whose speed the host picked for every machine. */
   gameSpeedState(): { speed: GameSpeed; locked: boolean } {
-    return { speed: this.speed, locked: this.speedLocked || this.rts?.networked === true };
+    return { speed: this.speed, locked: this.speedLocked || (this.rts?.networked === true && !this.rts.alone) };
   }
 
   /** Set the Game Speed: the rate the sim's fixed steps come at (`advanceSim`) and the rate the
@@ -20633,6 +21188,7 @@ export class MapViewerScene {
     this.speed = speed;
     this.speedRate = gameSpeedRate(speed) * this.speedBoost * this.replaySpeed;
     if (was !== speed) {
+      this.askRules("speed", speed);
       this.matchLog?.event(`game speed ${gameSpeedLabel(speed, null)}`);
       this.replayRecorder?.push({ k: "speed", speed, boost: this.speedBoost });
     }
@@ -20641,7 +21197,7 @@ export class MapViewerScene {
   /**
    * The dev tools' SIM SPEED cheat: run the match `factor` times faster than its Game Speed rung,
    * beyond Fastest — for playing out matches between computers quickly and reading their logs
-   * (docs/match-log.md). The sim still steps in whole SIM_DT steps, so a boosted match plays out
+   * (docs/match-log.md). The sim still steps in whole simDt steps, so a boosted match plays out
    * exactly as an unboosted one would, only sooner; the catch-up cap in `advanceSim` grows with
    * the rate, and a frame that cannot afford its steps drops them, which is the cheat's ceiling.
    * Single player only, like every cheat (`cheatsAllowed`). Answers the factor now in force.
@@ -20651,6 +21207,7 @@ export class MapViewerScene {
     if ((!this.cheatsAllowed && !this.replayPlayback) || !Number.isFinite(factor)) return this.speedBoost;
     const next = Math.max(1, Math.min(MapViewerScene.MAX_SPEED_BOOST, factor));
     if (next === this.speedBoost) return next;
+    this.askRules("boost", next);
     this.speedBoost = next;
     this.speedRate = gameSpeedRate(this.speed) * this.speedBoost * this.replaySpeed;
     this.matchLog?.event(`sim speed ${Math.round(next * 100)}% (cheat)`);
@@ -20669,6 +21226,10 @@ export class MapViewerScene {
    *  a second of stepping, then the frame's own bookkeeping (the drains, the match log, the
    *  progress report). Ours. */
   static readonly HEADLESS_FRAME_MS = 500;
+  /** …and with the rules on their own thread: that thread owes the page a picture some thirty times
+   *  a second, and the page's own steps only age what it is sent. Ours. */
+  static readonly RULES_FRAME_MS = 30;
+  static readonly PAGE_FRAME_MS = 8;
 
   /** A HEADLESS instance (docs/headless-tests.md): the match plays exactly as it would on screen,
    *  and nothing is DRAWN — the fog veil and the world's render passes are skipped (`start`), and
@@ -20728,7 +21289,7 @@ export class MapViewerScene {
         ai: () => rts.computerPlusLog(),
         pace: () => {
           const now = performance.now();
-          const fps = this.logFramesAt ? (this.logFrames * 1000) / Math.max(1, now - this.logFramesAt) : 0;
+          const fps = this.rulesHere ? this.pageFps : this.logFramesAt ? (this.logFrames * 1000) / Math.max(1, now - this.logFramesAt) : 0;
           this.logFrames = 0;
           this.logFramesAt = now;
           return { fps, speed: `${gameSpeedLabel(this.speed, null)}${this.speedBoost > 1 ? ` x${this.speedBoost}` : ""}` };
@@ -20742,7 +21303,7 @@ export class MapViewerScene {
         "warcraft iii": installedBuild() || "unknown",
         edition: isRoc() ? "Reign of Chaos" : "The Frozen Throne",
         patch: patchLevel(),
-        mode: rts.networked ? "LAN (host)" : "single player",
+        mode: this.rulesHere ? "single player (rules on their own thread)" : rts.networked ? "LAN (host)" : "single player",
         "game speed": gameSpeedLabel(this.speed, null),
         // The seed ROLLED for a match that named none is still the match's seed, and the one a
         // player needs to play it again (the dev tools' Seed row, the headless test tool).
@@ -20813,7 +21374,7 @@ export class MapViewerScene {
       // stops there, and on ONE machine with two windows the host is usually the covered
       // one (docs/multiplayer.md Phase G item 4). Single-player keeps the browser's
       // natural "hidden tab = paused game".
-      if (!this.bgPump && this.rts?.networked) this.startBackgroundPump();
+      if (!this.bgPump && this.rts?.networked && !this.rts.alone) this.startBackgroundPump();
       // The sim steps FIRST, and the camera is derived from the world it just produced.
       //
       // The camera used to be updated at the top of the frame, off the world as it stood
@@ -20822,12 +21383,23 @@ export class MapViewerScene {
       // one frame ago, by a margin that changes with however many steps the frame went on to
       // retire. Deriving it here instead means the focus and the positions the frame is about
       // to DRAW come from the same instant of game time.
-      // A phone's 20 Hz sim draws its bodies BETWEEN the last two steps (RtsController.interpolate).
-      const lerp = this.simHz !== SIM_HZ;
+      // The bodies are drawn BETWEEN the sim's last two steps (RtsController.interpolate).
+      const lerp = this.simHz < CLIENT_HZ;
       if (this.rts) this.rts.lerpOn = lerp;
       stepping = true;
       this.advanceSim(t);
       stepping = false;
+      // On the rules thread a frame is only there to look whether a step is due: what follows a step
+      // (the drains above all) is owed once per step, not once per look.
+      if (this.rulesHere && !this.startHeld && this.simTick === this.framedTick) {
+        this.last = t - dt;
+        if (performance.now() - this.screenSentAt > 100) this.sendScreen(); // the world stopped behind its last step
+        return;
+      }
+      this.framedTick = this.simTick;
+      this.syncRules(dt);
+      this.syncScreen();
+      if (this.rulesHere) this.tellPage();
       // Sliced (a phone): on a render clock of game time that runs at real speed about one step
       // behind the last FINISHED step — a step ends a frame or two after it was due, unevenly,
       // and the clock is what keeps the glide even across that.
@@ -20852,15 +21424,17 @@ export class MapViewerScene {
       this.syncCustomKeys();
       this.tickSuspend();
       this.syncPauseUi();
+      if (anyModalOpen()) this.emptyHand();
       // …and scaled by the Game Speed, so a clip plays at the rate the sim under it walks.
       const wdt = this.paused ? 0 : dt * this.speedRate;
       perfLog.begin("ui.camera");
       this.updateCamera(dt);
+      this.refreshHover();
       perfLog.end("ui.camera");
       perfLog.begin("ui.bars");
       if (!perfFlag("nobars")) this.rts?.reprojectBars(); // the bars follow THIS camera, not the one the step saw
       perfLog.end("ui.bars");
-      this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rts?.pingMs(), () => this.rts?.localApm() ?? 0);
+      this.metrics.frame(dt, this.rts?.unitCount() ?? 0, this.rules ? undefined : this.rts?.pingMs(), () => this.rts?.localApm() ?? 0);
       // One `selectedInfo` for the whole interface pass: the HUD, its command card and the
       // portrait each asked for it again about the same world (issue #391).
       this.rts?.holdSelectionInfo(true);
@@ -20926,9 +21500,11 @@ export class MapViewerScene {
       if (this.waterTint) this.applyWaterTint(); // SetWaterBaseColor, held against a late Water.slk
       this.lightning?.update(wdt / 1000); // age the live bolts; expired ones retire themselves
       this.updateMirrorMissiles(wdt / 1000);
-      // A phone re-reads which buffs and auras are worn on the frames a step landed (20 Hz), not on
-      // every frame: they change only on a step, and the effects themselves animate on their own.
-      if (!mobilePerf() || this.lastSimStep > 0 || this.paused) this.updateAuraEffects();
+      // Which buffs, auras and orbs are worn changes only on a step of the rules (20 a second), so
+      // the world is walked for them on the frames one landed; between those, the art already up is
+      // only kept on its unit. The effects animate on their own either way.
+      if (this.lastSimStep > 0 || this.paused || this.buffFxArrived) this.updateAuraEffects();
+      else this.followBuffFx();
       this.updateRiders(wdt / 1000); // bodies riding a carrier (Cyclone): after the carriers are tracked
       this.updateSpecialFx(wdt / 1000); // script effects: age them, settle Birth→Stand, fog-gate
       this.updateDyingFx(wdt / 1000); // buff art + script effects playing out their Death clip
@@ -20998,13 +21574,6 @@ export class MapViewerScene {
         // Nothing else to do for research: recomputeStats() re-derives every unit's stats from
         // the owner's researched levels each tick, so a Footman fighting on the far side of the
         // map gets his new sword the moment the Blacksmith finishes.
-        // A queued unit reached the head of its queue with no food to take: its bar stands at
-        // 0 and the player hears why, once per stall (SimWorld.foodStalls).
-        for (const st of world.drainFoodStalls()) {
-          if (st.owner !== this.localPlayer || !this.rts) continue;
-          const err = this.rts.foodRefusal(st.owner, st.need);
-          if (err) this.refuse(err);
-        }
         for (const r of world.drainResearchCompletions()) {
           if (r.owner !== this.localPlayer) continue;
           this.sounds?.playUi(`ResearchComplete${UI_SOUND_RACE[this.localRace]}`);
@@ -21019,6 +21588,30 @@ export class MapViewerScene {
           this.announceCompleted(name === r.upgradeId ? "" : name);
           this.noteCompletion(world.units.get(r.buildingId));
         }
+        // A structure became the next one up its line (Town Hall → Keep, Scout Tower → Arcane
+        // Tower, Ziggurat → Spirit Tower): the chime, and the line naming what it BECAME
+        // ("Completed: Keep"). A lane of its own rather than a reading of `drainMorphs` below,
+        // which a client's sim never fills (its new shapes come in the payload), so with the rules
+        // on their own thread every upgrade finished without a word.
+        for (const c of world.drainUpgradeCompletions()) {
+          if (c.owner !== this.localPlayer) continue;
+          this.sounds?.playUi(`UpgradeComplete${UI_SOUND_RACE[this.localRace]}`);
+          this.announceCompleted(this.registry.get(c.to)?.name);
+          this.noteCompletion(world.units.get(c.buildingId));
+        }
+        // A unit of yours came out: its own "ready" voice. The unit itself is made in
+        // drainWorldSpawns, which on a client makes nothing, hence the lane of its own.
+        for (const t of world.drainTrainedNotices()) {
+          if (t.owner !== this.localPlayer) continue;
+          const d = this.registry.get(t.unitId);
+          if (!d) continue;
+          this.sounds?.play(d.soundSet, "Ready");
+          this.noteSpacebarPoint(t.x, t.y); // "unit trained" is a notification (see noteCompletion)
+          // …and a REVIVAL prints the same one-line "Completed: ", since its subject is the one job
+          // in a queue with a NAME the player knows it by: the given name, or the class without one
+          // ("Completed: Uther the Lightbringer"). A hero hired at a Tavern is not a revival.
+          if (t.revived !== undefined) this.announceCompleted(t.revived || d.name);
+        }
         // A building became something else: swap its model in place. The sim kept the SAME
         // entity — rally point, queue, selection and damage all carried over — so this only
         // has to re-skin it and re-read the food it supplies.
@@ -21029,21 +21622,6 @@ export class MapViewerScene {
         // (playerColor): a slot's colour is not its index.
         for (const c of world.drainOwnerChanges()) this.rts!.setUnitTeamColor(c.unitId, this.rts!.playerColor(c.owner));
         for (const m of world.drainMorphs()) {
-          const u = world.units.get(m.unitId);
-          // …and the chime, which belongs to the BUILDING half of this event only. `morphs`
-          // carries every type swap there is, and the two kinds sound nothing alike in WC3: a
-          // Town Hall finishing its Keep announces itself, an Alchemist entering Chemical Rage
-          // (or a Crypt Fiend burrowing, or a Peasant taking up arms) does not — it played the
-          // "upgrade complete" fanfare over every hero morph.
-          if (u?.owner === this.localPlayer && u.building) {
-            this.sounds?.playUi(`UpgradeComplete${UI_SOUND_RACE[this.localRace]}`);
-            // …and the line, naming what the building BECAME ("Completed: Keep"), which is
-            // what the card's button said ("Upgrade to Keep") and the only half of the swap
-            // that is news. Gated on the same `building` test as the chime, so a hero leaving
-            // Metamorphosis announces nothing here either.
-            this.announceCompleted(this.registry.get(m.to)?.name);
-            this.noteCompletion(u);
-          }
           void this.remodelUnit(m.unitId, m.to);
         }
         // --- spells / abilities ---
@@ -21101,10 +21679,11 @@ export class MapViewerScene {
         // both ends are re-read from the units every frame in the render pass below, so a
         // bolt stays attached to a target that walks out from under it.
         for (const l of this.rts!.drainFxLightnings()) {
-          this.lightning?.add({ type: l.id, srcId: l.sourceId, dstId: l.targetId, slx: l.slx, sly: l.sly, sx: l.sx, sy: l.sy, sz: l.sz, tx: l.tx, ty: l.ty, tz: l.tz, life: l.life, delay: l.delay, tag: l.tag });
+          this.lightning?.add({ type: l.id, srcId: l.sourceId, dstId: l.targetId, slx: l.slx, sly: l.sly, sx: l.sx, sy: l.sy, sz: l.sz, tx: l.tx, ty: l.ty, tz: l.tz, life: l.life, delay: l.delay, tag: l.tag, loopSound: l.loopSound });
         }
         // …and bolts the sim cut short (an interrupted Drain's tether).
         for (const tag of this.rts!.drainFxLightningStops()) this.lightning?.stop(tag);
+        this.updateBeamLoops();
         // Sustain the looping bed under each running channelled field, and drop it the
         // frame the field ends — waves exhausted OR caster interrupted (world tears the
         // field down either way, so this needs no interrupt handling of its own).
@@ -21182,9 +21761,10 @@ export class MapViewerScene {
           // sound on this field, and without it they cast in silence.
           if (def.effectSound && this.sounds?.playAbilitySound(def.effectSound, at)) continue;
           const arts = SPELL_SOUND_ART[c.code]?.(def) ?? [def.targetArt, def.casterArt, def.specialArt, def.effectArt, def.areaArt, def.fxArt, def.fxSpecialArt, def.buffArt];
-          // The bed only of a field this caster has just laid: updateFieldLoops is what plays it. A
-          // DRAIN names a loop as well and has no field, so there the WAV is all the cast has.
-          const bed = world.activeSpellFields().find((f) => f.casterId === c.casterId && f.code === c.code)?.loopSound;
+          // The bed of a field this caster has just laid, or of the beam it has just strung:
+          // updateFieldLoops and updateBeamLoops are what play those.
+          const bed = world.activeSpellFields().find((f) => f.casterId === c.casterId && f.code === c.code)?.loopSound
+            ?? this.lightning?.humming().find((b) => b.srcId === c.casterId)?.loopSound;
           this.sounds?.playSpellSound(arts, SPELL_SOUND_FALLBACK[c.code], at, bed && this.sounds.abilityLoopPath(bed));
         }
         // Floating COMBAT text: a Critical Strike's red "127!" over the unit it struck, the
@@ -21234,7 +21814,7 @@ export class MapViewerScene {
         // Summoned / raised units — create their models on the nearest free tile (in front
         // of the caster, or ON the targeted point for a ward — see summonSpot), play their
         // birth clip, then flag temporary summons (Water Elemental) so the sim expires them.
-        for (const m of world.drainMirrorMissiles()) void this.spawnMirrorMissile(m);
+        for (const m of this.rts!.drainFxMirrors()) void this.spawnMirrorMissile(m);
         // --- items on the ground (dropped / creep-dropped) ---
         // REMOVALS FIRST: one item may be both within one frame, and it is then lying there. A map
         // that allows one weapon at a time takes the second straight back out of the belt from
@@ -21265,7 +21845,7 @@ export class MapViewerScene {
         // resource items), so that is the fallback — and the only source for the runes that
         // carry no art of their own. Verified Units\ItemAbilityFunc.txt +
         // UI\SoundInfo\AbilitySounds.slk (row Y49) — see docs/wc3-data-formats.md.
-        for (const p of world.drainPowerupPickups()) {
+        for (const p of this.rts!.drainFxPickups()) {
           const u = world.units.get(p.unitId);
           if (!u) continue;
           // An enemy hero drinking a tome in the fog neither glows nor chimes: the pickup is
@@ -21317,7 +21897,7 @@ export class MapViewerScene {
       perfLog.end("anim.occlusion");
       // Re-pin under-construction buildings AFTER the animation advance so a
       // halted build's Birth animation truly freezes (and resumes with progress).
-      this.rts?.repinConstructionFrames();
+      this.rts?.repinConstructionFrames(wdt / 1000);
       perfLog.end("anim");
       // Fog of war: build it once the map is ready, resample a few times a second,
       // and draw it as our own pass over the freshly-rendered world.
@@ -21393,6 +21973,7 @@ export class MapViewerScene {
           for (const id of this.liftedSplats) {
             const u = world.units.get(id);
             if (!u || !u.ancient || u.uprooted) continue;
+            if (!u.pathStamp && u.morphT > 0) continue; // a client holds no stamp: the site is where the body comes to rest
             if (this.liftedSplats.delete(u.id)) {
               const def = this.registry.get(u.typeId);
               if (def?.uberSplat) {
@@ -21593,8 +22174,8 @@ export class MapViewerScene {
     this.metrics.hide();
     this.hud?.hide();
     this.portraitViewer?.stop();
-    this.hideCursorOverlay(); // restore the plain WC3 cursor
     this.updateCarriedItem(-1); // never leave an item stuck to the cursor
+    this.hideCursorOverlay(); // restore the plain WC3 cursor
   }
 
   /** Leave the match: put back everything it touched, and release the viewer's blob URLs.
@@ -21612,7 +22193,6 @@ export class MapViewerScene {
   dispose(): void {
     this.disposed = true;
     setGamepadHost(null); // the pad's match actions die with the match
-    setMouseConfine(false); // …and the pointer is the OS's again
     this.stop();
     // The listeners first: they are the only leak that would keep FIRING — every keydown
     // handler a dead match left on `window` still answers keys typed at the main menu.
@@ -21796,15 +22376,13 @@ export class MapViewerScene {
     this.placement = null;
     this.buildWait.clear();
     this.cursorSheet = null;
-    this.reticleImgs.clear();
-    this.handImgs.clear();
-    this.overlayCursors.clear();
+    this.cursorBake++; // whatever is left to bake is the next match's (the stills already baked stay)
     this.scrollStripUrl = "";
     this.disposeFog(); // the veil mesh and its GL texture — loadMap dropped these, exit didn't
-    document.body.classList.remove("reticle-on", "armed-on", "carrying-item", "scroll-on", "game-paused");
-    document.body.style.removeProperty("--ow3-reticle-cursor");
-    this.canvas.style.removeProperty("--ow3-hand-cursor");
-    this.reticleCursorRule = this.handCursorRule = "";
+    document.body.classList.remove("carrying-item", "game-paused");
+    this.armedCursor = this.mapCursor = "";
+    this.pointerCursor.clear();
+    this.pointerEl = null;
     this.pauseUiOn = this.pauseUiHard = this.pauseUiVeil = false;
     this.dialogUp = false;
     this.deadPanelKey = "";
@@ -22055,10 +22633,12 @@ export class MapViewerScene {
       if (!def.unitShadow || def.shadowW <= 0 || def.shadowH <= 0) continue;
       // …and only one lying on ground this frame draws (TerrainCull.overlaps): the blob is
       // tessellated over the terrain under it, and that was being done for every unit on the map.
-      const sx = u.x - def.shadowX;
-      const sy = u.y - def.shadowY;
+      const x = this.rts!.drawnX(u);
+      const y = this.rts!.drawnY(u);
+      const sx = x - def.shadowX;
+      const sy = y - def.shadowY;
       if (cull && !cull.overlaps(sx, sy, sx + def.shadowW, sy + def.shadowH)) continue;
-      this.shadows.add(u.x, u.y, def.shadowW, def.shadowH, def.shadowX, def.shadowY, this.shadowPath(def.unitShadow));
+      this.shadows.add(x, y, def.shadowW, def.shadowH, def.shadowX, def.shadowY, this.shadowPath(def.unitShadow));
     }
   }
 
@@ -22568,11 +23148,18 @@ export class MapViewerScene {
     this.pathBlockedLayer.set(Float32Array.from(cells), cells.length / FLOATS_PER_VERT);
   }
 
+  private routesAsked = false;
+  private routesTold: UnitRoutes = [];
   /** Rebuild the moving-unit route polylines + waypoint markers into the route
    *  layer — every frame, but this is tiny (a handful of moving units). */
   private rebuildUnitPaths(): void {
     const h = this.heightSampler;
-    const paths = this.rts?.debugUnitPaths();
+    // A route is the rules' own and never sent: where they run elsewhere this dev overlay asks.
+    if (this.rules && !this.routesAsked) {
+      this.routesAsked = true;
+      void this.rules.ask<UnitRoutes>("routes").then((r) => (this.routesTold = r), () => {}).finally(() => (this.routesAsked = false));
+    }
+    const paths = this.rules ? this.routesTold : this.rts?.debugUnitPaths();
     if (!h || !paths || !this.pathRouteLayer) {
       this.pathRouteLayer?.set(EMPTY_VERTS, 0);
       return;
@@ -22714,6 +23301,9 @@ export class MapViewerScene {
     this.syncFrame(); // one layout read a frame — the pointer handlers convert against it
     const scene = this.viewer.map?.worldScene;
     if (!scene) return;
+    // Nobody looks at the rules thread's picture: the camera faces away from the map, so nothing on
+    // it is in view and no skeleton is worked out for a drawing that is never made.
+    if (this.rulesHere) return scene.camera.moveToAndFace(new Float32Array([0, 0, -1e6]), new Float32Array([0, 0, -2e6]), new Float32Array([0, 1, 0]));
 
     // Portrait held: keep the camera locked onto the selected unit as it moves.
     if (this.cameraLock) {
@@ -22758,7 +23348,8 @@ export class MapViewerScene {
     // panned that hidden camera, so the match opened somewhere other than the start location.
     // What was pressed while it was up is thrown away as it lifts (`forgetLoadingInput`).
     const loading = this.loadingScreenUp || this.startHeld;
-    if (this.userControl && !this.hardPaused && !this.midPanning && !loading) {
+    // …and nothing pans it while a key or the portrait HOLDS it on somebody (`cameraHeld`).
+    if (this.userControl && !this.hardPaused && !this.midPanning && !loading && !this.cameraHeld()) {
       // …and a DIALOG on screen owns the keyboard: the game-over box, the F10 menu, Allies, a
       // script's own dialog. The world underneath a modal takes no commands and its camera
       // does not move (ui/modal.ts) — the arrows that slid the map behind "Victory!" were the
@@ -22820,7 +23411,7 @@ export class MapViewerScene {
       const cam = this.readCamera();
       this.scriptCam.update((Math.min(dtMs, 100) / 1000) * this.speedRate, cam, (id) => {
         const u = this.rts?.simView.units.get(id);
-        return u ? { x: u.x, y: u.y } : null;
+        return u ? { x: this.rts!.drawnX(u), y: this.rts!.drawnY(u) } : null;
       });
       this.writeCamera(cam);
     }
@@ -22846,6 +23437,13 @@ export class MapViewerScene {
     (scene as unknown as { ow3DynamicStride?: number }).ow3DynamicStride = mobilePerf() && !perfFlag("nodyn") ? DYNAMIC_STRIDE : 1;
     // …and draws the furniture that differs only in where it stands together, instanced.
     (scene as unknown as { ow3Instancing?: boolean }).ow3Instancing = mobilePerf() && !perfFlag("noinst");
+    // A desktop draws every body in view together, whatever pose each is in (docs/video-options.md,
+    // "Drawing a crowd"). A phone keeps the instancing above: nobody has measured this on one.
+    (this.viewer as unknown as { ow3Crowd?: boolean }).ow3Crowd = !mobilePerf() && !perfFlag("nocrowd");
+    // …and a clip that plays by itself is read off the graphics card (the patch's mdx/ow3clips.js).
+    (this.viewer as unknown as { ow3NoClips?: boolean }).ow3NoClips = perfFlag("noclips");
+    // …and in a crowd only the heroes blend from clip to clip (render/videoQuality.ts BLEND_CROWD).
+    (this.viewer as unknown as { ow3Crowded?: boolean }).ow3Crowded = !!this.rts?.crowded && !perfFlag("crowdblend");
 
     this.clampTarget(); // keep the focus on the map, whatever moved it (pan/edge-scroll/minimap/follow)
     if (autoCamOn) this.autoCam.confirm({ x: this.target[0], y: this.target[1] });
@@ -23053,6 +23651,14 @@ export class MapViewerScene {
     this.showScrollArrow(dx, dy);
   }
 
+  /** Is the camera riding somebody because a button is HELD DOWN — a hero key or a control-group
+   *  digit after its double-tap, or the portrait? For as long as it is, no hand on the camera may
+   *  pan it: the follow puts it back every frame, and the two pulling against each other shook the
+   *  view. (Ctrl+C's lock is the other way round: nothing is held, so the first pan ends it.) */
+  private cameraHeld(): boolean {
+    return this.groupFollow || this.cameraLock;
+  }
+
   /**
    * The game frame's box in viewport coords — read when it CHANGES, not once a frame.
    *
@@ -23108,12 +23714,11 @@ export class MapViewerScene {
    *  cursor sheet), spun to point the way the camera is going. `<race>Cursor.mdx` plays those
    *  same three cells for all eight "Scroll *" sequences and turns the quad instead — so the
    *  strip is drawn once (applyRaceCursor) and the direction is a CSS rotate, with the sprite
-   *  pointing right at 0deg. While it is up it IS the cursor (`scroll-on` hides the OS one),
+   *  pointing right at 0deg. While it is up it IS the cursor (syncPointerCursor hides the OS one),
    *  which is what the model says too: every other geoset is hidden during a Scroll sequence. */
   private showScrollArrow(dx: number, dy: number): void {
     if (!dx && !dy) {
       if (this.scrollArrow) this.scrollArrow.hidden = true;
-      document.body.classList.remove("scroll-on");
       return;
     }
     if (!this.scrollArrow) {
@@ -23139,7 +23744,6 @@ export class MapViewerScene {
     this.scrollArrow.style.left = `${clamp(this.lastCursor.x, f.left + half, f.right - half)}px`;
     this.scrollArrow.style.top = `${clamp(this.lastCursor.y, f.top + half, f.bottom - half)}px`;
     this.scrollArrow.hidden = false;
-    document.body.classList.add("scroll-on");
   }
 
   private pan(dir: [number, number], amount: number): void {
@@ -23433,15 +24037,44 @@ export class MapViewerScene {
     this.hideSelectBox();
   }
 
+  /**
+   * A dialog has the mouse: whatever it was doing in the world is called off (the developer's
+   * request). The carried item goes back to its pocket, and an aimed spell, an armed order, a
+   * building on the cursor, a selection box and a middle-button pan all end with nothing ordered,
+   * so the dialog is clicked with the plain cursor and nothing is still armed when it closes.
+   *
+   * Asked every frame of what is on screen (ui/modal.ts) rather than hooked onto each panel's
+   * `show`, so a new dialog needs nothing registered, whoever raised it: the player's F10, the
+   * map's script or the host of a LAN game.
+   */
+  private emptyHand(): void {
+    if (this.dragging) this.cancelDrag();
+    this.midPanning = false;
+    if (this.devPlace) {
+      const { onCancel } = this.devPlace;
+      this.devPlace = null;
+      onCancel();
+    }
+    if (this.placement) this.cancelPlacement();
+    if (this.rts?.cancelAim()) this.hud?.clearOrderMode();
+  }
+
+  /** Read what is under the pointer again, off the world and the camera this frame draws. A hover
+   *  that was only read when the MOUSE moved went stale under a still one: a unit that walked into
+   *  the reticle, or was scrolled under it, left it teal, and one that walked out left it lit. */
+  private refreshHover(): void {
+    if (!this.rts || this.dragging || !this.userControl || !this.pointerInWindow) return;
+    if (this.pointerElement() === this.canvas) this.rts.hoverAt(this.lastMouse.x, this.lastMouse.y);
+  }
+
   /** Pick the cursor for what the mouse is doing. While an order is ARMED (Move/Attack/
    *  Patrol/Rally/Repair) it is the WC3 **target reticle** — teal, and tinted only over a
    *  target that order may take (RtsController.reticleAim); while merely hovering a
    *  unit/mine it keeps the race **hand cursor** but recoloured — green friendly / yellow
    *  neutral / red enemy. Anything tinted pulses (colour only); teal holds still. While an item is
    *  being moved it is the gauntlet holding it (updateCarriedItem, DOM). The reticle and the
-   *  hand are real `cursor:` images, swapped in through --ow3-reticle-cursor under the
-   *  `armed-on` (screen-wide) class or --ow3-hand-cursor under `reticle-on` (map-only) — never
-   *  DOM chasing the pointer, which trails it by a frame or two however fast the game draws. */
+   *  hand are real `cursor:` images, worn by the element under the pointer (syncPointerCursor) —
+   *  never DOM chasing the pointer, which trails it by a frame or two however fast the game draws. */
   private updateReticle(): void {
     if (!this.rts) return this.hideCursorOverlay();
     const mode = this.rts.orderMode;
@@ -23465,13 +24098,10 @@ export class MapViewerScene {
     const rule = kind ? this.overlayCursor(kind, colorKey) : "";
     if (!kind || !rule) return this.hideCursorOverlay();
     // The armed reticle owns the cursor screen-wide, resting teal; a tinted cursor, the hover hand
-    // or the reticle over a target, is only ever up over the map and pulses there (the `#map` rule
-    // outranks the armed one, so the console stays teal).
-    const onMap = kind === "hand" ? rule : tinted ? this.overlayCursor("reticle", tinted) : "";
-    this.setOverlayCursor(kind, rule);
-    if (onMap) this.setOverlayCursor("hand", onMap);
-    document.body.classList.toggle("armed-on", kind === "reticle");
-    document.body.classList.toggle("reticle-on", !!onMap);
+    // or the reticle over a target, is only ever up over the map and pulses there.
+    this.armedCursor = kind === "reticle" ? rule : "";
+    this.mapCursor = kind === "hand" ? rule : tinted ? this.overlayCursor("reticle", tinted) : "";
+    this.syncPointerCursor();
   }
 
   /** The carried cursor — the model's "HoldItem": the closed gauntlet with the item's icon
@@ -23546,9 +24176,10 @@ export class MapViewerScene {
     if (this.carryHandEl) this.carryHandEl.style.transform = `translate(${hx}px, ${hy}px)`;
   }
 
-  /** Back to the plain WC3 cursor: the reticle and the tinted hand are only the two classes. */
+  /** Back to the plain WC3 cursor, or to none while a DOM stand-in is up in its place. */
   private hideCursorOverlay(): void {
-    document.body.classList.remove("reticle-on", "armed-on");
+    this.armedCursor = this.mapCursor = "";
+    this.syncPointerCursor();
   }
 
   private aspect(): number {
@@ -23623,6 +24254,12 @@ export class MapViewerScene {
    */
   private beginCinematicSkip(): void {
     if (this.cinematicSkip) return; // already going out
+    if (this.rules) {
+      void this.rules.ask<boolean>("event", EVENT_PLAYER_END_CINEMATIC, true).then((answered) => {
+        if (answered) this.cinematicSkip ??= { t: 0, fired: false };
+      }, () => {});
+      return;
+    }
     const interp = this.mapScript?.interp;
     if (!interp?.playerEventAnswered(this.localPlayer, EVENT_PLAYER_END_CINEMATIC)) return;
     this.cinematicSkip = { t: 0, fired: false };
@@ -23636,7 +24273,8 @@ export class MapViewerScene {
     skip.t += dt;
     if (!skip.fired && skip.t >= SKIP_FADE_OUT) {
       skip.fired = true;
-      this.mapScript?.interp.firePlayerEvent(this.localPlayer, EVENT_PLAYER_END_CINEMATIC);
+      if (this.rules) this.askRules("event", EVENT_PLAYER_END_CINEMATIC);
+      else this.mapScript?.interp.firePlayerEvent(this.localPlayer, EVENT_PLAYER_END_CINEMATIC);
     }
     // A map that answers the skip by fading out ITSELF is going to black anyway — the Frozen
     // Throne credits take 2 s over it (`Trig_End_Actions`) and end the game at the bottom.
@@ -23886,7 +24524,7 @@ export class MapViewerScene {
         // Self-heal: if the middle button isn't actually held any more, the ending
         // pointerup was lost — drop the pan so it can't stick to the cursor.
         if (!(e.buttons & 4)) this.midPanning = false;
-        else this.midPan(e.movementX, e.movementY);
+        else if (!this.cameraHeld()) this.midPan(e.movementX, e.movementY);
       }
       if (this.placement) this.updateGhost(e.offsetX, e.offsetY);
       // WC3 keeps a fixed camera angle — no free rotation. A left-drag draws a
@@ -23925,6 +24563,12 @@ export class MapViewerScene {
     };
     this.on(window, "pointermove", trackCursor, { capture: true });
     this.on(window, "pointerdown", trackCursor, { capture: true });
+    // Which element it is over, for the cursor that element wears. Fired as the boundary is crossed,
+    // and by the browser too when the page changes under a still pointer.
+    this.on(window, "pointerover", (e: PointerEvent) => {
+      this.pointerEl = e.target instanceof Element ? e.target : null;
+      this.syncPointerCursor();
+    }, { capture: true });
     this.on(window, "contextmenu", trackCursor, { capture: true });
     // Ctrl held while a command is given sends it to the ACTIVE SUB-GROUP only
     // (`UI\HelpStrings.txt`: "Send action to currently active subgroup only."). Read off every
@@ -24023,6 +24667,12 @@ function standSequence(seqs: Array<{ name: string }>): number {
 }
 
 // Quaternion for a rotation `angle` about +Z (WC3 units are Z-up), into `out`.
+/** Do two files hold the same bytes? */
+function sameBytes(a: Uint8Array | null, b: Uint8Array | null): boolean {
+  if (a === b) return true;
+  return !!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
 /**
  * Position key for `treeFogRadius`. The sim tree and its rendered doodad are seeded
  * from the same war3map.doo record, so rounding to a whole world unit matches them

@@ -21,11 +21,17 @@ OUT_OF_TIMEOUTS                 "Out of pause timeouts",
 
 Four things fall out of that block, and all four are implemented:
 
-1. **One button, two captions.** `EscMenuMainPanel.fdf` declares exactly one `PauseButton`,
-   with `Text "KEY_PAUSE_GAME"` and `ControlShortcutKey "KEY_PAUSE_GAME_SHORTCUT"`. There is
-   no second control anywhere in the file, and `KEY_RESUME_GAME` carries the SAME accelerator
-   letter — so the engine swaps the caption in place. `EscMenu.captionPause` rewrites the key
-   on its way through `rootFrame`, which leaves the string table to localize both.
+1. **One slot, two buttons.** `EscMenuMainPanel.fdf` declares exactly one `PauseButton`,
+   with `Text "KEY_PAUSE_GAME"` and `ControlShortcutKey "KEY_PAUSE_GAME_SHORTCUT"`, and
+   `KEY_RESUME_GAME` carries the SAME accelerator letter, so the two share a place on the panel.
+   They do NOT share a function. While a player's pause is on, `resumeButton` (escMenu.ts) turns
+   the frame into a `ResumeButton` with a handler of its own: Pause Game only ever stops the match
+   and Resume Game only ever starts it. As one toggle, two players pressing Resume at nearly the
+   same moment stopped the match again: the first press had started it, so the second toggled it
+   back. A press the match has already answered is ignored, here and by the host. If another
+   player stops or starts the match while the menu is open, the button is replaced where it stands
+   (`EscMenu.syncPause`) and the new one is dead for a second (`PAUSE_SWAP_GUARD_MS`), so a click
+   aimed at the old one cannot land on its opposite.
 2. **Pauses are counted, and they are called TIMEOUTS.** Three per player per match. Only
    pausing spends one; resuming is free.
 3. **Anybody may resume.** `RESUME_GAME_NOTIFY` names a player, and it is not necessarily the
@@ -92,7 +98,16 @@ dead key can never disagree. Three reasons put a panel on the list:
 through a pause, and a map may be WAITING for it: Warhammer: Eternal Strife calls
 `PauseGame(true)` at 0.01 s and lifts it only when every player has typed the race they want.
 While the HUD's key handler returned at `game-paused`, that map could not be started at all
-(`GameHud.onKey`, and `acceptsInput(true)` for the gamepad's button).
+(`GameHud.mayTalk`, asked by Enter and by the gamepad's button).
+
+**And over a dialog** (the developer's request): the F10 menu, Allies, Chat, the Quest Log, a
+script's own dialog, "Victory!". While the line is open it answers Enter, Escape and Tab ahead of the
+dialog, so Escape puts the line away and leaves the panel up. Only a GLUE box over the match (the
+hotkey editor, the save-replay prompt, an update) keeps Enter for itself.
+
+**A dialog empties the hand.** Whatever the mouse was doing in the world is called off while one is
+up: an item being carried, an aimed spell or order, a building on the cursor, a selection box
+(`MapViewerScene.emptyHand`, asked each frame of `anyModalOpen`). Nothing is ordered by it.
 
 A panel's own key still CLOSES it — `togglePanel` tests that before consulting the list, and a
 panel that is up must never become unclosable — but **no key swaps one modal for another**.
@@ -151,7 +166,7 @@ and `PLAYER_SLOT_STATE_PLAYING` — so a skirmish against three computers is sin
 keeps counting while the game is paused with `PauseGame` — unlike a timer, which holds — and does
 NOT count while a PLAYER has paused. So while `scriptPaused` is the ONLY thing holding the world
 (no panel or dialog up, no player timeout, no dropped link, not a paused replay), `advanceSim`
-feeds `Interpreter.advanceWaitsOnly` in whole `SIM_DT` quanta: parked threads come nearer their
+feeds `Interpreter.advanceWaitsOnly` in whole-step quanta: parked threads come nearer their
 wake time, `rt.gameTime` and every timer stay put. Before it, "pause, wait 5 s, unpause" — World
 of Angel Arena's whole `-ar` — was a pause nothing could ever lift. Quanta rather than the frame's
 `dt`, so a thread wakes after the same count on every machine and in a replay.

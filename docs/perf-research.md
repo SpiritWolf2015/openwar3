@@ -37,7 +37,7 @@ Read [`docs/video-options.md`](video-options.md) for what the mode IS and
 | 13 | Icon warmer: the player's own icons forced, the rest idle-only | scheduling (same pixels; only WHEN an icon is decoded) | ~3.4% of CPU for ~5 min → nothing after the first 30 s | landed |
 | 14 | Unit placement: one `setTransformation`, none when unchanged (`PlaceInstance`) | **exact** (keeps `forced`) | `syncEntries` 3.9 → 3.4 ms (−13%); frame below noise | landed |
 | 15 | Minimap fog read as one lattice (`MinimapFogGrid`, `VisionMap.statesAtGrid`) | **exact** (pixel-identical) | `drawDots` 2.6 → 2.2 ms (−15%) | landed |
-| 16 | **Own-clock (global-sequence) nodes redone per instance** — the Knight and the Town Hall share their skeletons (`noOwnClockShare`) | **trade** (rides on 2–3; per-instance path matched to ≤0.001) | **standing army 61.5 → 43–44 ms (−29%)**; fight neutral | landed |
+| 16 | **Own-clock (global-sequence) nodes redone per instance** — the Knight and the Town Hall share their skeletons | **trade** (rides on 2–3; per-instance path matched to ≤0.001) | **standing army 61.5 → 43–44 ms (−29%)**; fight neutral | landed |
 | 17 | Sight footprints also shared by POSITION, LRU-capped (`SightStamps.shareCells`) | **exact** | fight: casts 3–5× fewer, fog rebuild −47% (~3% of CPU) | landed |
 | 18 | A* heap: typed arrays + hole sifts (same pop order) | exact | nothing — 1174 vs 1179 ms, identical paths | **not taken** |
 | 19 | Shared poses are opt-in PER VIEWER — only the match world shares | fix (review) | the menu backdrop animates at full rate again | landed |
@@ -48,6 +48,13 @@ Read [`docs/video-options.md`](video-options.md) for what the mode IS and
 | 24 | A lower cap on the mend itself (2,048 → 1,024 / 512 / 256) | gameplay | −11% / −16% / −24% expansions, but units engaged slipped in every arm (495 → 479 / 485 / 469 of 540) and a mend that WORKS costs up to 2,027 here (p99 1,544), 300–3,000 at a real choke | **not taken**, knob kept (`RepairBudget`) |
 | 25 | **Pose cache: byte budget + LRU eviction** (`OW3_POSE_BUDGET`, per viewer) — the count cap only ever cleared once | **fix** (leak) | Test of Balance replay, 18–20 min: 94–108 → 179–180 fps, animation 4.5–5.1 → 2.7–2.8 ms, heap 4.1 → 1.3 GB | landed |
 | 26 | **Steady clips** — corpses past their fall at 15 Hz, looping effect models at 30 Hz, frame snapped to the step (`steadyPose`) | **trade** (a rotting body and an aura's loop step) | scene update −17 to −30 % late in the same replay | landed |
+| 27 | **Cross-fades on the shared path**, billboards and object nodes off the walk (`ow3FadeSkeleton`, `ow3RedoNodes`) | exact (≤0.0002 world units) | 500-unit fight, GTX 1650, 1080p: **36.7 → 54.6 fps** | landed |
+| 28 | **Bodies drawn as a crowd** (`mdx/ow3crowd.js`): one bone texture, one instanced draw per part of a model | exact, but for where glows of different bodies cross | the same fight: 1,750 → 49 draws, **58 → 74 fps** | landed |
+| 29 | **The rules 20 times a second**, bodies drawn between steps (`src/game/simRate.ts`) | **trade** (what is drawn is up to one step, 50 ms, behind) | the same fight, interleaved with row 28: 78 / 84 → **110 / 104 fps**, median frame 13.0 / 12.0 → 7.4 / 7.9 ms, p99 31 → 21–25 ms | landed |
+| 30 | **Walks over things that cannot have changed**: the map asks only the doodads whose clip ran out for a new one (`Doodad.ow3WantsClip`), the off-camera pass visits only what keeps time (`Cell.ow3KeepsTime`), worn art and spheres are looked for on the frames a step landed (`followBuffFx` between) | exact (every frame of a live fight against the full walk: same keys, places and turns); art on a unit that changes form or team colour can follow a step, 50 ms, late | the same fight, interleaved with row 29 three times: 166 / 156 / 148 → **190 / 177 / 186 fps**, median frame 5.2 → 4.4 ms, p99 15.8 / 16.3 / 18.6 → 15.0 / 15.3 / 15.0 ms (both faster than row 29's own runs, which were measured at another time: compare within a row) | landed |
+| 31 | **A search for a spot bodies stand on ends where nobody can stand nearer** (`PathSearch.nearestStanding`, `PathFloor`), and an attack-move given to a unit already in a fight plans no road (`issueAttackMove`): a map's script says it to its whole wave in one step, every two seconds | exact for the search (1,500 random scenes, route for route, `sim-path-floor-test.cjs`); the order skips a road the same step threw away | with row 32 | landed |
+| 32 | **Footprints and blood go out one draw per SplatData row**, at the head of the translucent pass (`Scene.ow3DrawSplats`): a Spider's eight feet are eight emitters | same picture; prints are now always under a glow, never over one standing behind | 200 Spiders round Test of Balance's pillar, 1080p, old and new in turns: 37 / 41 → **90 / 88 fps**, p95 61 / 55 → 20 / 20 ms, p99 183 / 172 → 28 / 29 ms. Searches were 38 % of all time and are 5 %; effect draws 1,569 → 22 | landed |
+| 33 | **Only heroes blend their clips with more than 50 units on screen** (`BLEND_CROWD`, `RtsController.crowded`): a blending body is the one whose every bone the page still works out | **trade** (soldiers cut from clip to clip in a crowd; the developer's pick) | 450-unit fight, 1080p, switched every two seconds: 167 → **195 fps**, median 5.6 → 4.5 ms. Blending on the graphics card instead was built, drew the right picture and was no faster (docs/video-options.md, "Blending in a crowd") | landed |
 
 **Rows 6, 7, 8 and 12 are the point of this file.** All three are exact, all three were found while
 chasing the low-performance frame, and all three help full quality as much as they help the mode —
@@ -101,6 +108,19 @@ Top self-time after row 7, as a share of all CPU:
 - `fogWidgets` 4.4% (ours — a 10 Hz sweep over every doodad on the map)
 - `(program)` 15.5%, and an `(unaccounted)` phase of ~17 ms that has since been SPLIT and holds
   nothing worth chasing — see the list below
+
+## The rules off the page's thread
+
+A match played alone runs its rules in a worker (docs/rules-thread.md, with the figures): a 450-unit
+fight went from 43–61 to 93–109 frames a second. Exact work, no trade in the picture; it costs
+about 450 MB, and it is separate runs that were compared, not interleaved ones.
+
+## The icon warmer's canvases
+
+The background icon decode (`warmIconCache`) drew each icon to a canvas and asked for its PNG. With
+the graphics card busy, a GPU-backed canvas answered only after 60–80 ms: 15 frozen frames in the
+first 15 seconds of a match on Echo Isles. `blpToDataUrl` now keeps that canvas in memory
+(`willReadFrequently`), and the same run has no decode over 4 ms. *Exact.*
 
 ## Still on the list
 

@@ -121,6 +121,8 @@ and no warning (the developer's call): most releases change nothing a save holds
 did simply loads a match that is not quite right — the header still says which build wrote it.
 A save also names its map by path and hash, its campaign chapter (so a
 victory after the load is still credited, and Continue still leads on), and its balance patch.
+A field the game has gained since such a save is not in the file; a class's keeps the value a new
+match gives it (`decodeGraph`), and only a plain record's missing field is taken as absent.
 
 ## Not saveable
 
@@ -160,6 +162,12 @@ match loaded from it):
   transmission back, the cinematic's threads resumed. A cinematic then drifts from run to run
   whether or not it was saved — `TriggerWaitForSound` waits on the real audio decode — which is
   why the gameplay run above is the comparison.
+
+- Echo Isles, two Insane Computer+, at 20 steps a second, saved at 3:00: identical at load and at
+  ten checks over the next 45 s but for `mapFlags`, whose `MAP_RELOADED` bit says it was loaded.
+
+A save carries no step rate: its clocks are in game SECONDS, so one made when the rules ran at 60 Hz
+loads and plays on at 20.
 
 What the comparison leaves out, because it moves with the FRAMES rather than the steps: the sim's
 render queues (hits, bursts, swings — drained once a frame), a viewpoint's `visible` layer (the fog

@@ -64,7 +64,6 @@ import { confirmNativeRenderer, exitApp, isAndroidApp, isDesktopApp, onServersFo
 import { watchForUpdates } from "./ui/updatePrompt";
 import { gpuToJudge, maybeAskWeakGpu } from "./ui/weakGpu";
 import { startGamepad } from "./ui/gamepad";
-import { startMouseConfine } from "./ui/mouseConfine";
 import { mountOptions } from "./ui/fdfOptions";
 import { applyAudioOptions, loadOptions, sliderGain } from "./data/options";
 import { activeProfile, profilePlayerName } from "./data/profiles";
@@ -87,6 +86,10 @@ import { GlueAudio } from "./ui/glueAudio";
 import { SoundBoard } from "./audio/sounds";
 import type { DataSource } from "./vfs/types";
 import type { MeleeConfig, SlotConfig } from "./ui/lobby";
+import { RulesThread } from "./rules/rulesThread";
+import { mobilePerf } from "./render/mobilePerf";
+import { resolveRace } from "./data/races";
+import { mountedInstall } from "./vfs/loader";
 import { readMapInfo, readMapPreviewBytes } from "./ui/mapBrowser";
 import { showGlueDialog } from "./ui/glueDialog";
 import { startsExplored } from "./world/mapKind";
@@ -102,7 +105,7 @@ import { LayeredDataSource } from "./vfs/layered";
 import { MpqDataSource } from "./vfs/mpq";
 import { RECOMMENDED_INSTALL } from "./vfs/version";
 import { ModelViewerScene, type SequenceInfo } from "./render/modelViewer";
-import { MapViewerScene, lastRecordedReplay } from "./render/mapViewer";
+import { MapViewerScene, lastRecordedReplay, randomSeed } from "./render/mapViewer";
 import { matchLinkFrom, type MatchLinkSetup } from "./game/matchLink";
 import { LoadGate } from "./game/loadGate";
 import { MenuScene } from "./render/menuScene";
@@ -491,20 +494,30 @@ function optionsScreen(vfs: DataSource): { chrome: "Options"; mount: () => Promi
  *  are nowhere near the LAN screens. */
 let lan: { lobby: LanLobby; connected: Promise<void>; stopListening: () => void } | null = null;
 
-// The desktop window closing (Alt+F4, Ctrl+F4, the X, Exit Program) is a CHOSEN departure: say `leave`
+// The desktop window closing (Alt+F4, the X, Exit Program) is a CHOSEN departure: say `leave`
 // on the way out, or the room hears a dropped connection and stops behind "Waiting for
 // players..." for a player who is not coming back (docs/multiplayer.md "A player who drops").
 // The match's wire if there is one, else the LAN screens'; then a beat for the frame to leave
 // before the shell is told it may close the window.
-onShellClosing(async () => {
+//
+// In a match, Alt+F4 or the X only ASKS: the game's Exit Program box comes up over it and the window
+// stays (MapViewerScene.askExitProgram). Its Exit Program button is a close that is sure of itself.
+onShellClosing(async (ask) => {
+  if (ask && mapScene?.askExitProgram()) return false;
   // The match's replay first — it is written to disk, and a LAN host's peers are handed it over
   // the wire this then closes (MapViewerScene.closeForShutdown).
   await mapScene?.closeForShutdown().catch((err) => console.warn("[replay] not saved on exit:", err));
   const wire = matchLink?.channel ?? lan?.lobby;
   if (!wire) return;
-  wire.close?.();
+  // WAITED for: with a direct link up, the goodbye follows the replay down the wire. Closing on a
+  // fixed beat instead lost it, and a LAN host takes the relay with it: the player who stayed read
+  // "Waiting for host..." and "You were disconnected." where they had won.
+  await wire.close?.(CLOSING_DRAIN_MS);
   await new Promise((resolve) => setTimeout(resolve, 150));
 });
+/** How long a closing window waits for the replay to reach the other players (ours): well inside the
+ *  shell's own patience (electron/main.mjs `CLOSE_GRACE_MS`), so the `leave` after it always goes. */
+const CLOSING_DRAIN_MS = 2500;
 
 /** This client as the server's event log knows it: the version and the anonymous install id the
  *  replay collection files by (game/replayUpload.ts) — never a name or an address. */
@@ -972,7 +985,7 @@ async function saveCurrentGame(name: string): Promise<string> {
   const m = lastMatch;
   const config = scene?.matchConfig();
   if (!scene || !m || !config) throw new Error("there is no match to save");
-  const cap = scene.captureSave();
+  const cap = await scene.captureMatch();
   const header: SaveHeader = {
     format: SAVE_FORMAT,
     version: __OW3_VERSION__,
@@ -1382,6 +1395,9 @@ async function startGame(
   // music is cut, or the departure plays silent. The match owns the screen from here, wire
   // included; the LAN screen handed that over before calling us (LanLobby.handOff).
   await glue.leave();
+  // A match played alone may have its rules on a thread of its own (docs/rules-thread.md), started
+  // now so that it loads beside the page rather than after it.
+  const alone = !link && !restore && !config.replay && !HEADLESS;
   glueAudio?.stop(); // …and the music channel: the map's own script cues its music from here
 
   // The readiness gate goes up FIRST, before a byte is read (src/game/loadGate.ts). A peer on a
@@ -1401,6 +1417,14 @@ async function startGame(
   const mapBytes = map instanceof Uint8Array ? map : new Uint8Array(await map.arrayBuffer());
   // A HEADLESS instance shows no screen and so waits on none (src/headlessBoot.ts).
   const loading = HEADLESS ? null : await showLoadingScreen(info, config, mapBytes);
+  let rules: RulesThread | null = null;
+  const onPage = alone ? rulesStayBecause(config) : "not a match played alone";
+  if (onPage) console.info(`[rules] on the page: ${onPage}`);
+  else {
+    const path = mapPath ?? (map instanceof File ? [...installMaps].find(([, f]) => f === map)?.[0] : undefined) ?? config.mapName ?? info.name;
+    config = settled(config);
+    rules = RulesThread.start(mountedInstall()!, mapBytes, path, config, { map: { path, name: info.name, hash: fnv64(mapBytes), size: mapBytes.length }, install: installFlavour }, mapCanvas.clientHeight);
+  }
   if (gate && loading) {
     gate.onReady = (peer) => loading.setPeerReady(peer);
     // …including anyone who reported while the screen was still being built.
@@ -1462,6 +1486,8 @@ async function startGame(
     // (~1.0 s of streaming against ~0.3 s of preload).
     const setupProgress = (p: number): void => loading?.setProgress(0.6 + 0.3 * p);
     mapScene?.hostFor(link);
+    // The thread is laying the same map out. One that cannot leaves the rules on the page, where
+    // they always were.
     await step(0.6, () => (info.isMelee
       ? mapScene?.startMelee(config, setupProgress)
       : mapScene?.startCustom(config, setupProgress)));
@@ -1506,6 +1532,12 @@ async function startGame(
     // `Preload` natives do for a map). It is also what the hold below is spent on.
     const tailStart = performance.now();
     await mapScene?.preloadForStart((p) => loading?.setProgress(0.9 + 0.1 * p));
+    if (rules && (await rules.ready) && mapScene) {
+      mapScene.attachMatchLink(rules.link(config));
+      rulesThread = rules;
+      const scene = mapScene;
+      rules.onLost = (why) => scene.rulesLost(why);
+    } else rules?.stop(), (rules = null);
     // Our bar is full. Tell the room (a LAN match), and hold while any other machine is still
     // loading — their seats light as their messages arrive and the bar's caption becomes the
     // game's own "WAITING FOR OTHER PLAYERS". `waitForAll` gives up after a minute rather than
@@ -1552,6 +1584,7 @@ async function startGame(
     loadingCanvas.width = 1;
     loadingCanvas.height = 1;
     mapScene?.holdAtStart(false);
+    rules?.go();
     mapScene?.setLoadingScreen(false);
     sounds?.setLoadingGate(false);
   }
@@ -1585,6 +1618,45 @@ function previewOf(bytes: Uint8Array): MapPreview | null {
     console.warn("[OpenWar3] couldn't read the map's minimap markers:", err);
     return null;
   }
+}
+
+/** The thread the match on screen has its rules on, if it has one. */
+let rulesThread: RulesThread | null = null;
+
+/**
+ * Do this match's rules go on a thread of their own? One person, alone or with
+ * computers, on any map but a campaign's, on a machine with the cores and the memory for a second copy of the
+ * world. `?rules=thread` and `?rules=page` say so outright, and a `?dev` boot stays on the page:
+ * its tools reach straight into the world. Null when they do, else why they stay on the page.
+ */
+function rulesStayBecause(config: MeleeConfig): string | null {
+  const flags = new URLSearchParams(location.search);
+  const said = flags.get("rules");
+  if (said === "page") return "asked for";
+  if (!mountedInstall() || typeof OffscreenCanvas === "undefined") return "nothing to start a thread with";
+  if (config.campaign) return "a campaign chapter";
+  if (config.observer || !config.slots.some((s) => s.controller === "user")) return "nobody plays";
+  if (said !== "thread") {
+    const { hardwareConcurrency, deviceMemory } = navigator as Navigator & { deviceMemory?: number };
+    // A 32-bit build is told by its heap (electron/main.mjs HEAP_MIB): it has no room for two.
+    const heap = (performance as Performance & { memory?: { jsHeapSizeLimit: number } }).memory?.jsHeapSizeLimit ?? 0;
+    if (flags.has("dev")) return "a dev boot";
+    if (mobilePerf() || hardwareConcurrency < 4 || (deviceMemory ?? 0) < 8 || heap < 2e9) {
+      return `the machine (${hardwareConcurrency} cores, ${deviceMemory ?? "?"} GB, heap ${Math.round(heap / 1048576)} MB)`;
+    }
+  }
+  return null;
+}
+
+/** The config with every roll in it made, so that two copies of the match make the same ones. */
+function settled(config: MeleeConfig): MeleeConfig {
+  const seat = config.slots.find((s) => s.id === config.localPlayer) ?? config.slots.find((s) => s.controller === "user");
+  return {
+    ...config,
+    localPlayer: seat?.id,
+    seed: config.seed ?? randomSeed(),
+    slots: config.slots.map((s) => (s.race === "random" ? { ...s, race: resolveRace(s.race), random: true } : s)),
+  };
 }
 
 /** The relay peers of the OTHER machines in this match — everyone the gate waits for. A seat
@@ -1753,7 +1825,9 @@ function endMatch(): void {
   // socket open behind a player who is back at the main menu.
   if (matchLink && matchBegan !== null) onlineLobby()?.report("match-end", { secs: Math.round((Date.now() - matchBegan) / 1000) });
   matchBegan = null;
-  matchLink?.channel.close?.();
+  rulesThread?.stop();
+  rulesThread = null;
+  void matchLink?.channel.close?.();
   matchLink = null;
   lan = null; // the wire the match owned is closed; a fresh LAN session opens a fresh one
   // …and the map's bytes go with it. `restartMatch` reads them BEFORE calling this, so the
@@ -1976,10 +2050,6 @@ function onFilesLoaded(load: GateLoad): void {
 // browser context menu — anywhere, on any surface: the 3D canvas, the HUD, the menus. The
 // individual canvases already swallowed it; this closes the rest of the page.
 window.addEventListener("contextmenu", (e) => e.preventDefault());
-
-// A fullscreen match in the desktop app keeps the pointer in the window (ui/mouseConfine.ts).
-// Its listeners go on first: they stop a pointer-locked event before anything else sees it.
-startMouseConfine();
 
 // A gamepad (issue #162) may be paired from any screen — the menus as much as a match — so its
 // poll runs for the life of the page. See ui/gamepad.ts.

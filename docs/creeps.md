@@ -66,12 +66,12 @@ For what no file states:
 | A creep that is **HIDING gets up when its camp is attacked** — the meld is lying in wait, and so is the Hold Position it parked the unit on. | Liquipedia (Hide); maintainer | `unhideCreep`, `tickCreep`, `alertCamp`, `provoke`, `tickAutoMeld` |
 | **Ensnare's net is picked per target**: the AIR buff row or the GROUND one (`Bena`/`Beng`, told apart by their `EditorSuffix`), and the Birth/Stand/Death set for the SIZE of the body it landed on. | `[Aens] buffid1`; the models' own clip names | `netFx` in spells.ts, `bodySize`, `AbilityRegistry.domainBuff`, `sizedSeq` |
 | **Slow** (the Kobold Geomancer's `ACsw`) goes on the camp's FIGHT before anything nearer: the body the caster is itself swinging at (the one that walked in or opened on the camp), then anybody else in the fight, never one already slowed. The slowed body is then the camp's to hunt until the Slow wears off — the rung above "attacking the camp", and it breaks a held focus. | maintainer, issue #176 | `autocastTarget` (`campFight`), `autocastWants`, `slowedByCreeps`, `CREEP_SLOWED_TIER` |
-| A creep's (and a computer's) autocasts are **ARMED, all of them** — the one-at-a-time rule is a player's button. The Geomancer runs Slow AND Abolish Magic; neither is ever pressed as a deliberate cast. Abolish Magic finds work only in a CLOCKED buff: an aura's refresh clock is not one, or a camp facing a Paladin dispels a Devotion Aura that is back half a second later until its mana is gone. | Hive 193280 post 20; issue #176 | `SimWorld.armAutocast`, `AiCaster.armAutocasts`, `clockedBuff`, `worthDispelling` |
+| A creep's (and a computer's) autocasts are **ARMED, all of them** — the one-at-a-time rule is a player's button. The Geomancer runs Slow AND Abolish Magic; neither is ever pressed as a deliberate cast. Abolish Magic finds work only in a CLOCKED buff: an aura's refresh clock is not one, or a camp facing a Paladin dispels a Devotion Aura that is back half a second later until its mana is gone. A burn no dispel removes is no work either: Rain of Fire's, the breaths' (`survivesDispel`). | Hive 193280 post 20; issue #176 | `SimWorld.armAutocast`, `AiCaster.armAutocasts`, `clockedBuff`, `worthDispelling` |
 | A creep **casts only while its camp is in a fight**; Heal is the one autocast it runs at rest. A casting creep counts as fighting. | (the whole reason a camp does not Cyclone passers-by) | `creepInFight`, `creepAggroed`, `tickAutocast`, `CreepView.engaged` |
 | A PLAYER's idle unit lets a camp be until the camp is in a fight; a **town the script sets against the creeps** (Neutral Passive, `ALLIANCE_PASSIVE` off) does not wait: its towers and guards open on any creep in reach that is not asleep. | Founders of the North 1.24 as played on the original | `leavesCampBe` |
 | …and a creep ON THE MARCH is no camp: on an attack-move or a patrol (only a script gives a neutral hostile either) it is picked up like any enemy, before it lands a blow. | (inference: Kobold Kingdom's waves, which keep the attack-move while they fight) | `leavesCampBe` |
 | **Sleep**, **call for help**, leash and return, the placement and shop notifications. | MiscGame/MiscData; creep basics | `tickCreep`, `alertCamp`, `notifyCreepsOf*` — see the code |
-| A creep dozes off only once its **camp is quiet**: no camp-mate attacking or casting (at any enemy, not only one it could fight itself), nothing hostile with its attack on the camp, and no member struck for `CREEP_SLEEP_CALM` (3 s). A camp whose fight has ended still sleeps straight away after that. The 3 s is ours (the maintainer's) — no file states a sleep delay. | maintainer | `CREEP_SLEEP_CALM`, `campQuiet`, `SimUnit.struckAt`, tickCreep |
+| A creep dozes off only once its **camp is quiet**: no camp-mate attacking or casting (at any enemy, not only one it could fight itself), nothing hostile with its attack on the camp, and no member struck for `CREEP_SLEEP_CALM` (3 s). One already ASLEEP is not woken by an attack that is only ORDERED: it sleeps, Zzz and all, until a blow lands on it or its camp. A camp whose fight has ended still sleeps straight away after that. The 3 s is ours (the maintainer's) — no file states a sleep delay. | maintainer | `CREEP_SLEEP_CALM`, `campQuiet`, `SimUnit.struckAt`, tickCreep |
 | An **attack-move passes a SLEEPING camp by**: a player's army neither picks a sleeper nor wakes the camp, and an attack ordered on the creep itself does both. A computer's seat is excepted, since both AIs creep with attack-moves. | maintainer (bug report) | `leftSleeping`, `attackMoveTarget`, `tickAttackMove` |
 | **What a CAMP is**: creeps whose posts, as the map PLACED them, chain within **26 pathing cells (832)** of each other — `CreepCampPathingCellDistance`, not `CreepCallForHelp`'s 600. On Test Area.w3x the real client pulls a Gnoll camp 826 from a Forest Troll camp into a fight with the trolls (every Gnoll 827–1002 from the troll struck; recorded at night, but the link is a fact about the posts, not the clock). The minimap's camp markers are a different grouping: that same client marks the two camps separately. | `Units\MiscData.txt`; the real 1.30.4 client (developer's recording, 2026-12-18) | `CREEP_CAMP_LINK`, `sameCamp`, `SimUnit.campPostX/Y` |
 | **A camp acts as one unit**: every creep in a fight speaks for its camp — an originator for the creeps round its own post, a helper for the creeps round the post that CALLED it (so the call still never hops, issue #55). A creep that loses its target rolls onto the next inside its fight range instead of standing down. | Battle.net creep basics | `campFightAnchor`, `joinCampFight`, `SimUnit.campCallX/Y`, `reacquireOrStop` |
@@ -110,6 +110,10 @@ A later report, "creeps go back to sleep in the middle of a fight at night", was
 being `campFightTarget` alone, which only sees a camp-mate on an enemy the sleeper could itself
 fight: a ground-only camp shot by a Gryphon Rider was woken by every blow and asleep again the
 next tick. `campQuiet` is the test now (the table's sleep row).
+
+And a later one still, "sleeping creeps wake up when targeted, before being hit": `campQuiet` was
+asked of the sleepers too, so a right-click from across the map had the camp on its feet, and the
+Zzz gone, long before the army arrived. An enemy's order now only keeps a creep from DOZING OFF.
 
 With helpers anchoring, the leash needed one narrowing: two creeps both dragged past 600 held each
 other's clocks at zero and chased a kiting hero to the 1000 together.
@@ -446,6 +450,20 @@ as blizzard.j's `MeleeClearExcessUnit` removes "any Neutral Hostile units", stru
 - Whether the "Camp" flag does anything beyond the 200 (deafness to construction is an
   inference), and the creep Shockwave's quorum (the hiveworkshop thread says 2, warcraft-gym
   says 3 for the Ogre Lord; the thread's 2 is kept).
+
+## A creep that is taken is a creep no longer
+
+Charm, the Scepter of Mastery, Control Magic and Possession all hand a unit over through ONE door,
+`SimWorld.takeUnit`, and an ability that takes a unit must come through it too. It drops every order
+the unit had, queued ones and a cast under way included (the developer's rule), and `takeSide`, which
+the script's `SetUnitOwner` shares, ends the creep in it: no post to walk home to, no sleep, no camp.
+Its LOOT falls there and then, once: the map's own `Unit000NN_DropItems` trigger is registered on
+EVENT_UNIT_CHANGE_OWNER beside EVENT_UNIT_DEATH and destroys itself when it runs, so `takeUnit` raises
+that event (`captureOwnerChanges`; `tools/tests/jass-change-owner-test.cjs`), and `takeSide` rolls the
+.doo's table for a creep no script claims.
+`changeUnitOwner` alone changes the colours and nothing else. Charm used it bare once, and a charmed
+Troll let go of every target it was ordered onto while it still obeyed a move. The other way round, a
+unit a creep charms (`ACch`) goes on guard where it stands. `tools/tests/sim-taken-units-test.cjs`.
 
 ## Traps
 

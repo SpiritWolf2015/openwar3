@@ -153,7 +153,7 @@ const POSE_BUCKET_MS: Record<Quality, number> = { high: 1000 / 240, medium: 1000
  * it, at 15 Hz. It can skip the skeleton outright because on the shared path a unit's POSITION is
  * not in its bones (the instance matrix places it, in the shader), so a skipped refresh steps a
  * clip and never stops a body; its emitters, sounds and attached models are still placed every
- * frame (`ow3LodSkip` / `ow3ComposeObjectNodes` in the viewer patch). Measured in a 300-unit brawl
+ * frame (`ow3LodSkip` / `ow3WorkObjectNodes` in the viewer patch). Measured in a 300-unit brawl
  * on Bleach vs One Piece (~430 models on screen): Low 7.4 ms of animation a frame, 4.7 ms with the
  * outer half refreshed every 4th frame, 3.2 ms with everything past 400 units every 4th.
  */
@@ -178,6 +178,16 @@ const POSE_LOD_MS: Record<Quality, number> = { high: 0, medium: 0, low: 1000 / 1
  * rung's `POSE_BUCKET_MS`.
  */
 const STEADY_POSE_MS = { corpse: 1000 / 15, effect: 1000 / 30 } as const;
+
+/**
+ * With more units than this on screen, only HEROES still blend from one clip into the next; the
+ * rest cut (docs/video-options.md, "Blending in a crowd"). A portrait is a viewer of its own and
+ * always blends. The number is the developer's pick, not the game's.
+ *
+ * A blending body is the dear kind: it is between two clips, so its skeleton is its own and the
+ * page works out every bone of it, where any other body reads its clip off the graphics card.
+ */
+export const BLEND_CROWD = 50;
 
 /** The clip `inst` has just been given is a steady one — call it after `setSequence`, which is
  *  also what ends it: the next clip is posed in full again. */

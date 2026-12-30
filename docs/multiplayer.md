@@ -133,7 +133,7 @@ services, one per region (issue #225):
 
 Their settings are declared in **`.railway/railway.ts`** — Railway's Infrastructure as Code,
 written against the `railway` dev dependency, one `relay(name, region)` per service and identical
-otherwise: the GitHub source with Root Directory `/server`, Railpack, `node relay.mjs`, **ONE
+otherwise: the GitHub source (branch `relay-release`) with Root Directory `/server`, Railpack, `node relay.mjs`, **ONE
 replica**, restart on failure, sleeping off, `PORT=8787` (each generated domain targets that port;
 IaC does not manage generated domains), and `watchPatterns: ["/server/**"]`.
 
@@ -153,9 +153,13 @@ Three rules it lives by, each of which is a way to lose every game on it:
 - **One replica.** The room table is in memory (`rooms.mjs`). Two replicas behind Railway's random
   load balancer are two game lists, and players dealt onto different ones never see each other.
 - **A deploy ends every game on it.** Rooms do not survive a restart, and a host whose socket drops
-  closes its room. The watch pattern is what keeps an ordinary push to `main` from redeploying it;
-  a change under `server/` still does — which a `PROTOCOL_VERSION` bump in `rooms.mjs` must, since
-  a client whose number differs is refused at the handshake (and shows the row "(offline)").
+  closes its room. So it goes live with a RELEASE and never with a push to `main`: Railway follows
+  the branch `relay-release`, which only `.github/workflows/servers-release.yml` moves, to `server/`
+  as it stands at the published tag (never push to that branch by hand). The watch pattern then
+  skips a release that left the folder alone. A `PROTOCOL_VERSION` bump in `rooms.mjs` so reaches
+  the servers with the client that speaks it; until then a build from `main` is refused at the
+  handshake and shows the row "(offline)". To deploy or go back to a given release:
+  `gh workflow run servers-release.yml -f tag=vX.Y.Z -f service=relay`.
 - **It costs BANDWIDTH, not CPU.** It simulates nothing; it forwards every snapshot the host sends
   to each other player that has no [direct link](#direct-links-webrtc), and Railway bills egress
   ($0.05/GB). Once a link opens, that player's match traffic stops crossing it entirely. A snapshot is ~190 bytes per unit on
@@ -188,6 +192,12 @@ and the host's own upload carries one stream per player — a third of the caden
 both. Measured through a stand-in server, an Echo Isles opening averaged ~1.9 KB a payload: about
 0.9 Mbit/s per player at 60 Hz, a third of that now. The gate needed an epsilon on the way: three
 sim steps of 1/60 sum to a whisker under 1/20 in floating point, which silently made it 15 Hz.
+
+The HOST's rules step 20 times a second as well since `src/game/simRate.ts`, one snapshot a step. A
+CLIENT steps 60 (`CLIENT_HZ`): its step runs no rules, it only ages clocks and glides records.
+Measured with two real clients on Echo Isles, a walking unit's drawn speed varies as much as it did
+with the host at 60 (standard deviation 22 against 17–26 units/s on the host, 14–17 against 16–20 on
+the client) and an order shows on screen in the same 13–97 ms.
 
 What keeps 20 Hz from LOOKING like 20 Hz is `PoseInterpolator` (`src/game/poseInterp.ts`) on the
 client. The glide it replaced restarted a segment from the drawn pose on every arrival and ran it
@@ -339,6 +349,30 @@ The trap that cost a two-app run: the push fires when the set CHANGES, and the g
 when the LAN screen opens — long after the beacon found whoever was already running. A
 subscription on its own leaves a machine that had been there the whole time unmentioned until it
 quits and comes back, so `onServersFound` asks as well as subscribing.
+
+### Two windows on one machine
+
+`pnpm app:lan` (after a `pnpm build`) opens two small desktop-app windows side by side, players 1
+and 2, for testing multiplayer alone ([`tools/lan-test/`](../tools/lan-test/start.mjs)). Host in
+one, join from the other: the beacon has already put the game on its list. They are the real shell,
+with five things done to them:
+
+- **Simulated ping**, 100 ms unless told (`pnpm app:lan 250`, `0` for none). Each side holds back
+  what it SENDS by half of it, in order, on the direct link and the relay alike. The strip at the
+  bottom left of a match shows the measured result.
+- **LAN only.** The OpenWar3 servers do not resolve there, so a test game is never listed to players.
+- **A memory limit**, 5 GB a window (`--memory=8`): past it that window is closed and says so.
+- **Data folders of their own**, `.lan-test/player1` and `player2` (git-ignored; delete to reset).
+  Team-coloured health bars and Grid hotkeys are set again on every launch.
+- **One is heard at a time**, the one in front.
+
+`--debug-port=9700` puts DevTools on 9701 and 9702, and any other flag goes to Electron:
+`--ozone-platform=headless --mute-audio` is the pair with nothing on the screen.
+
+Its first use found a server nobody can reach being dialled TWICE as often every four seconds: a
+refused socket ends in an error AND a close, and `LanLobby.dial` answered both with a retry. With no
+internet that took all of a machine's memory in a minute and a half. One dial leaves one retry, and
+`WebSocketTransport` reports a loss only of a connection that was made (`lobby-test.cjs`).
 
 ### Direct links (WebRTC)
 
@@ -498,12 +532,22 @@ left alone; a `*` entry that catches an ordinary word is fixed in `allowedwords.
 ### A player who drops
 
 Two ways out of a match, and they are told apart on purpose. A player who CHOSE to go — Quit,
-End Game, Exit Program, the window or the tab closed, Alt+F4 — says `leave` on the way out and is
+End Game, Exit Program, the tab closed — says `leave` on the way out and is
 gone at once: `peer-leave`, the map's own `EVENT_PLAYER_LEAVE`, and in a 1v1 the other player's
 victory. The window close is held by the desktop shell until the page has said it
-(`ow3native.onClosing`, `CLOSE_GRACE_MS`), and a browser tab says it in `pagehide` with a whole
+(`ow3native.onClosing`, `CLOSE_GRACE_MS`) — which on a direct link is only after the replay has gone
+down it, so `DirectChannel.close` answers with a promise and the closing window waits for that: a LAN
+host's relay dies with its window, and a goodbye lost there told the player who had won a 1v1 that
+they were disconnected; Exit Program asks the shell for that close (`ow3native.exit`), since a page's
+own `window.close()` destroys it with no `close` event — and a browser tab says it in `pagehide` with a whole
 `LanLobby.close()` — a bare `leave` sent from there was lost with the page, and the room heard a
-drop. A player whose CONNECTION went (a crash, a power cut, the wifi) says nothing, and the relay
+drop. Alt+F4 and the title bar's X are not a choice yet: in a match the desktop app raises the
+game's own Exit Program box and the window stays until its Exit Program button is pressed
+(`electron/windowClose.mjs`, `MapViewerScene.askExitProgram`). The two cannot be told apart, because a
+window manager keeps Alt+F4 for itself and hands the app only a `close`. Outside a match the window
+just closes, and so it does when the app itself is quitting (an update, a relaunch, a newer copy).
+
+A player whose CONNECTION went (a crash, a power cut, the wifi) says nothing, and the relay
 holds the seat (`peer-drop`).
 
 **Everybody waits ten seconds.** The host stops the match behind WC3's own
@@ -514,6 +558,26 @@ as `suspend`, so a client never freezes on a drop the host has already answered.
 `MapViewerScene.WAIT_FOR_DROPPED_S` is the developer's figure; its job is the wifi blinking. The
 dropped client meanwhile re-dials for `REJOIN_PATIENCE_MS` behind "Waiting for host..." — one
 re-dial used to be all it got, and a two-second dip lost the game.
+
+**The HOST going is a win for whoever stays**, a crash the same as a quit (the developer's rule). On
+a shared server the relay says so (`room-closed`). A LAN game's relay runs inside the host's own
+game and dies with it, so there the client has to conclude it:
+
+- **The wire closes and nobody answers** for the whole of `REJOIN_PATIENCE_MS`: `LanLobby.hostIsGone`.
+  The server is known to be the host's by the `HostInfo` in its `hello`, which a shared one does not
+  send. The same if it answers without the room: the host started their game again. Two answers are
+  NOT a win and stay "You were disconnected.": the host's machine refusing the rejoin (it is there,
+  and let US go), and this machine being off the network (`navigator.onLine`).
+- **Nothing closes, and the host just stops talking**: no power, a pulled cable, a frozen game. The
+  match used to stand still for ever. The probe (`MatchLink.tickPing`) now runs in real seconds and
+  through a pause, so silence means something: after `HOST_QUIET_S` (5 s) `MapViewerScene.watchHost`
+  stops the match behind the same panel and dials again (`hostSilent`). A re-dial waits `DIAL_MS` and
+  no longer, because a machine without power never refuses one. If the server lets us back in and the
+  host still says nothing for ten seconds, only its game is hung, and that is gone too. A host from
+  before this says its probe stops with the world (no `beat` in it), and its silence is not judged.
+
+What a client cannot tell apart is a LAN cable cut somewhere between the two while both machines are
+up: each then sees the other leave, and each is given the win.
 
 **At zero the answer depends on whether the player has a side** (`hasAllyPlaying`):
 
@@ -689,7 +753,7 @@ state.
 
 | Phase | State | Notes |
 |---|---|---|
-| A — timestep & identity | **done** | fixed 60 Hz step, `.doo`-order ids, seed from the lobby |
+| A — timestep & identity | **done** | fixed step (60 Hz then, 20 now), `.doo`-order ids, seed from the lobby |
 | Relay + transport + LAN lobby | **done** | rooms, discovery, join, roster |
 | Map selection + Start | **done** | create screen, map summary, `start` handshake, both clients enter |
 | B — bisect `rts.ts` | **done** | authority split into `authority`/`formations`/`placement`/`simView`, all compiling standalone; `rts.ts` 5 382 → 4 227 |
@@ -821,7 +885,7 @@ to. The invariant that matters is that `execute` reads no client state, which it
 
 *Unit-type metadata living on the render `Entry`* was raised as a headless-authority hazard. Mostly
 a non-issue: `SimUnit` already carries `typeId` and `race`, so the authority never needed `Entry`.
-The remaining `byId.get(id).typeId` lookups are all in `playImpacts`, which is client-side sound and
+The remaining `byId.get(id).typeId` lookups are all in `takeNoises`, which only names sounds and
 is *better* off `Entry` — a unit that just died still has its render record when its death sound
 plays, but is already gone from `sim.units`.
 
@@ -846,10 +910,6 @@ install lacks the map is told so on the LAN screen and cannot join.
 
 **Deliberately deferred**, with reasons, so nobody re-derives them:
 
-- **Render interpolation.** `rts.ts` pushes sim positions straight onto model instances, so the sim
-  rate IS the animation rate — hence 60 Hz rather than a lower net rate. Interpolating the sync loop
-  would allow 20–30 Hz and cut CPU per hosted match, but it is a real refactor of a 4 900-line file
-  and nothing is blocked on it.
 - **Transcendental determinism.** The ~146 `Math.hypot`/`atan2`/`sin`/`cos` calls in
   [`src/sim/`](../src/sim/) are not bit-exact across JS engines. Irrelevant here — only one machine
   simulates. It would resurface only if cross-machine replay verification is ever wanted.
@@ -864,7 +924,7 @@ Sequenced. Phase B is the tentpole; everything downstream depends on it.
 Needed regardless of topology, and it also buys replays. What landed, and the traps found:
 
 1. **Fixed timestep.** [`src/render/mapViewer.ts`](../src/render/mapViewer.ts) now accumulates and
-   retires whole `SIM_DT` (1/60) steps, counting them in `simTick` — the number a command attaches
+   retires whole steps (1/60 s then, 1/20 s now), counting them in `simTick` — the number a command attaches
    to. This subsumed the old `Math.min(dt, 50)` clamp (issue #24). `MAX_STEPS_PER_FRAME` caps
    catch-up so a stall cannot spiral. [`src/sim/world.ts`](../src/sim/world.ts):28 had *claimed*
    fixed-timestep since it was written; it was aspirational until this.

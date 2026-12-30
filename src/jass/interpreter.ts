@@ -113,7 +113,7 @@ export interface SummonEvent {
 }
 /** The hero-revive, acquire and detect events (issue #376) — mirrors SimWorld's UnitNewsEvent. */
 export interface UnitNewsEvent {
-  kind: "revivable" | "reviveStart" | "reviveCancel" | "reviveFinish" | "acquired" | "inRange" | "detected";
+  kind: "revivable" | "reviveStart" | "reviveCancel" | "reviveFinish" | "acquired" | "inRange" | "detected" | "changedOwner";
   unit: UnitSnapshot;
   other: UnitSnapshot | null;
   player: number;
@@ -128,6 +128,7 @@ const UNIT_NEWS: Record<UnitNewsEvent["kind"], { player: number; unit: number; k
   acquired: { player: -1, unit: 60, key: "" }, // EVENT_UNIT_ACQUIRED_TARGET
   inRange: { player: -1, unit: 61, key: "" }, // EVENT_UNIT_TARGET_IN_RANGE
   detected: { player: 22, unit: 55, key: "DetectedUnit" }, // EVENT_(PLAYER_)UNIT_DETECTED
+  changedOwner: { player: 270, unit: 287, key: "ChangingUnit" }, // EVENT_(PLAYER_)UNIT_CHANGE_OWNER
 };
 /** A hero levelling up or learning a skill (7.17). */
 export interface HeroEvent {
@@ -397,8 +398,8 @@ type ThreadGen = Generator<number, JassValue, void>;
 /** Natives the thread layer must handle itself, because each one either suspends the
  *  calling thread or runs more JASS on it — neither of which a plain (synchronous) native
  *  impl can do. Intercepted at statement-call sites; see Interpreter.execThreadNative. */
-/** How many frames `TriggerWaitForSound` will wait for a clip to start playing before giving
- *  up on it (see the native). Two seconds at 60 Hz — well past any archive read, and short
+/** How long `TriggerWaitForSound` will wait for a clip to start playing before giving up on it
+ *  (see the native), in sixtieths of a second: two seconds, well past any archive read, and short
  *  enough that a clip which never arrives costs a beat rather than the whole cinematic. */
 const WAIT_FOR_SOUND_SPINS = 120;
 
@@ -1443,11 +1444,11 @@ export class Interpreter {
         // Wait for the line to actually BEGIN first. `StartSound` only asks; the engine still
         // has to read the clip out of the archive and decode it, and every millisecond of that
         // is a millisecond this wait would otherwise finish early — which lands on the NEXT
-        // line, and is what the player hears as two people talking over each other. One frame
+        // line, and is what the player hears as two people talking over each other. One step
         // per poll, capped so a clip that never arrives costs a beat rather than the cinematic
         // (`pending` is undefined when nothing is going to play at all).
         while (snd.pending && r.spins < WAIT_FOR_SOUND_SPINS) {
-          r.spins++;
+          r.spins += this.stepDt * 60;
           yield 0;
         }
         const left = snd.duration / 1000 - offset - (this.rt.gameTime - snd.startedAt);
@@ -1900,7 +1901,7 @@ export class Interpreter {
    * The map's OWN pause (`PauseGame(true)`) stops the world and every timer, but NOT a
    * `TriggerSleepAction`: jassbot's TriggerSleepAction notes that it keeps counting while the
    * game is paused with PauseGame (unlike a timer), and does NOT count while a PLAYER has paused.
-   * The frame loop calls this, one SIM_DT at a time, for as long as the script's pause is the
+   * The frame loop calls this, one step at a time, for as long as the script's pause is the
    * only thing stopping the world. Nothing else moves: `rt.gameTime` stays where it is (a timer
    * and `PolledWait`, which is a timer underneath, hold), so the sleepers are brought nearer
    * their wake time instead of the clock being moved past it.
@@ -1911,6 +1912,7 @@ export class Interpreter {
    * threads (written with absolute `wakeAt`s) meaning what they meant.
    */
   advanceWaitsOnly(dt: number): void {
+    this.stepDt = dt;
     for (const t of this.threads) if (!t.done) t.wakeAt -= dt;
     this.pumpThreads();
   }
@@ -1918,6 +1920,7 @@ export class Interpreter {
   /** Resume every thread whose wake time has come (pumped from the sim tick, after the
    *  timers). A thread resumes at most **once per pump**: that's what makes a wait cost
    *  at least a frame, so `loop / TriggerSleepAction(0) / endloop` can't hang the tick. */
+  private stepDt = 1 / 60; // the step being pumped, seconds
   private pumpThreads(): void {
     this.pumpTick++;
     if (!this.threads.length) return;
@@ -2077,6 +2080,7 @@ export class Interpreter {
    *  same step, after the expiry that started it (Hive "Game & Editor — Facts Megathread"
    *  fact 11, measured on Reforged 3.0.x); it used to wait for the next one. */
   advanceTime(dt: number): void {
+    this.stepDt = dt;
     this.rt.gameTime += dt;
     this.deliverSyncData();
     // Iterate a SNAPSHOT. An expiring timer's handler routinely mutates rt.timers — the
@@ -3036,7 +3040,7 @@ export class Interpreter {
    *  GetTriggerUnit and its own response (GetRevivableUnit, GetRevivingUnit, GetDetectedUnit);
    *  an acquire's target is GetEventTargetUnit; a detection's detector is
    *  GetEventDetectingPlayer. A player-unit event is filed under the SUBJECT's owner — the hero's,
-   *  or the detected unit's — and the two acquire events have only a unit form. */
+   *  or the detected unit's, or whoever a taken unit was taken from — and the two acquire events have only a unit form. */
   pumpUnitNews(events: ReadonlyArray<UnitNewsEvent>): void {
     for (const e of events) {
       const ev = UNIT_NEWS[e.kind];
@@ -3045,6 +3049,11 @@ export class Interpreter {
       if (ev.key) responses.set(ev.key, unit);
       if (e.other) responses.set("EventTargetUnit", this.rt.unitForSim(e.other));
       if (e.kind === "detected" && e.player >= 0) responses.set("EventDetectingPlayer", this.rt.playerHandle(e.player));
+      if (e.kind === "changedOwner") {
+        // As SetUnitOwner raises it: the player is the one who LOST the unit.
+        responses.set("ChangingUnitPrevOwner", this.rt.playerHandle(e.player));
+        responses.set("TriggerPlayer", this.rt.playerHandle(e.player));
+      }
       this.dispatchToRegs(responses, this.unitEventRegs(ev.unit, ev.player), (reg) =>
         (ev.player >= 0 && reg.kind === "playerUnitEvent" && this.playerUnitEventMatches(reg, ev.player, e.unit.owner, unit)) ||
         (reg.kind === "unitEvent" && this.unitEventIs(reg, ev.unit) && this.paramUnitIs(reg, unit)));

@@ -254,6 +254,18 @@ with `data: true` if they read `Warcraft III/`; `node tools/test-plan-test.mjs` 
   per call — ~24% of a 287-unit frame, more than the whole renderer cost by then. `targetFlagSet`
   (data/abilities.ts) normalises once per array and keeps it in a WeakMap: **−23% in Low
   Performance Mode and −26% at full quality**, exact, with `TargetFlagCache.enabled` to re-measure.
+- **Rules thread:** read [`docs/rules-thread.md`](docs/rules-thread.md) before touching
+  [`src/rules/`](src/rules/), `MapViewerScene.rules`/`rulesHere` or anything only single player may
+  do. A match played alone, custom maps included, runs its rules in a Web Worker as a LAN HOST with
+  nobody sitting at it, and the page is its one client; a new `EngineHooks` hook that ACTS goes in one
+  of the two lists in `src/rules/screenRelay.ts`, or a custom map's player never sees it. So a new single-player power (a cheat, a dev tool, a
+  dialog) must be ASKED for through `rulesAsked`, or it changes a world that is only a picture. And the page's
+  sim never steps, so whatever the sim QUEUES for a sound or a picture (`drain*`) needs a lane in
+  `FxSnapshot`, or nobody hears it: that is how every hit went silent once. `pnpm test page-reach`
+  FAILS on a new queue with no route, a unit field the screen reads that no payload writes, and a
+  sound or effect played below a `frozenClient` return: send it, or sort it there with the reason.
+  And what a click changes on the page is held through the payloads that had not heard it, in ONE
+  place (`src/game/predictions.ts`): never patch a single field back by hand.
 - **Replays:** read [`docs/replays.md`](docs/replays.md) before touching
   [`src/game/replay.ts`](src/game/replay.ts), `Authority.onCommand`, `Interpreter.inputTap`, a
   `spawnUnit` call site or anything that makes the sim wait on the renderer. A replay (`.o3r`) is
@@ -274,7 +286,28 @@ with no loading screen (`loadKeyframeInPlace`: the picture of the later match is
 and mines stand again, the GRID is never stamped — it is the save's); a seek FORWARD over ground
 already played jumps to a keyframe the same way, and only one seek runs at a time. In a LAN game only the HOST records, and it hands every
   peer the file when the game ends (`replaypart`, docs/replays.md) — which is why a closing
-  direct link DRAINS before it tears down (`DirectLinks.close`).
+  direct link DRAINS before it tears down (`DirectChannel.close`).
+- **Step rate:** read [`src/game/simRate.ts`](src/game/simRate.ts) before touching `advanceSim`, a
+  clock the sim counts down or anything drawn at a unit's position. The rules run 20 times a second
+  (`MATCH_HZ`; a LAN client, which runs none, steps 60) and bodies are drawn BETWEEN steps, so three
+  rules hold: never write a step's length as a literal, only as `dt`; a repeating clock CARRIES what
+  it overran by into its next round (`overrun`), or a 0.65 s weapon loses 7 % of its blows; and
+  whatever is drawn on or beside a body (shadow, effect, bar, camera) asks `rts.drawnX/drawnY`, never
+  `u.x`. A building's RISE is drawn between steps too (`glideRise`). A replay plays at its own `simHz` (none = 60). `?dev&simhz=60` compares two rates, and
+  `tools/tests/sim-step-rate-test.cjs` holds fights, chops and walks equal at both.
+- **Sim kernel:** read [`docs/sim-kernel.md`](docs/sim-kernel.md) before touching
+  [`src/sim/kernel.ts`](src/sim/kernel.ts), `crates/sim-kernel/`, `src/sim/pathfind.ts`, a write to
+  one of `PathingGrid`'s layers or `SimWorld.clearanceBlocker`/`approachRing`. The pathfinder's
+  inner loop runs in WebAssembly compiled from Rust (issue #499): a search is about twice as fast
+  and a 400-unit fight costs a third less sim time. It is a PORT and `pathfind.ts` is the
+  reference, so a change to anything a route depends on is made in BOTH and
+  `tools/tests/sim-kernel-path-test.cjs` compares them cell for cell. The kernel reads COPIES of
+  the grid's layers that every writer in `PathingGrid` mirrors (`OW3_KERNEL=verify` throws on a
+  writer that forgot), its bytes are checked in (`pnpm kernel:build`; CI rebuilds and compares),
+  and a machine without it runs the TypeScript and plays the same match.
+  An attack-move's RESUME toward its destination is capped and backed off behind a fight
+  (`AttackMoveResume`, ours; both halves switchable): do not undo it without re-measuring the
+  700-unit fight in docs/sim-kernel.md.
 - **Saved games:** read [`docs/save-games.md`](docs/save-games.md) before touching
   [`src/game/save/`](src/game/save/), the interpreter's `Trace`/`captureThreads`, a class that holds
   match state, or `MapViewerScene.captureSave`/`applySave`. A save (`.o3s`, `saves/` beside
@@ -343,6 +376,10 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   is ORDERED (a `cut` marker over the relay; direct traffic is held until it lands), because a
   direct message overtakes a relayed one and the host counts commands. Do not make the lane
   unreliable while a snapshot still carries one-shot EVENTS (fx, notices, felled trees).
+- **Testing multiplayer alone:** `pnpm app:lan [ping ms]` (after `pnpm build`) opens two small windows
+  of the desktop app side by side with simulated ping, LAN only, each with a memory limit and a data
+  folder of its own ([`docs/multiplayer.md`](docs/multiplayer.md) "Two windows on one machine").
+  Leave a match running past two minutes: what accumulates does not show in the first one.
 - **Online event log:** read [`docs/multiplayer.md`](docs/multiplayer.md) "The event log" before
   touching `server/eventLog.mjs`, a relay `this.log(...)` line or `LanLobby.report`. The deployed
   relays write every room, join, drop, crash and client report as one JSON line to stdout
@@ -365,7 +402,8 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
 - **Dropped players:** read [`docs/multiplayer.md`](docs/multiplayer.md) "A player who drops"
   before touching `peer-drop`/`drop`/`seat`/`abandon`, `LanLobby.onLost` or `waitingFor` in
   `mapViewer.ts`. A CHOSEN exit (Quit, Exit Program, closing the window or tab) is a `leave` and
-  is immediate; a lost CONNECTION pauses everybody 10 s behind WC3's own SuspendDialog (no Drop
+  is immediate; the HOST gone, quit or crashed or gone silent, is a win for who stays
+  (`LanLobby.hostIsGone`, `watchHost`); a lost CONNECTION pauses everybody 10 s behind WC3's own SuspendDialog (no Drop
   button). At zero a player with no side still playing has LEFT (a 1v1 ends), while a team
   player's seat is HELD for the relay's 120 s with "X has lost connection (Time to reconnect
   87s...)", and the main menu offers "Reconnect?" off the session the client keeps. Holding and
@@ -489,30 +527,43 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   space, a whole bucket then shares ONE bone texture, and the vertex shader multiplies each
   body's own matrix back in (`u_instance`). **2.1× on a mixed human army, 3.1× where every model
   qualifies**, 259 units at 6× CPU throttle. Three things stay the instance's and are composed
-  for it: the nodes that act on the WORLD (emitters, event objects, attached models — listed
-  fresh every frame, because a buff model is PARENTED to a bone at runtime), the click ray's
-  collision shapes (`src/render/modelCollision.ts`), and the frame the mode flips on. A
+  for it: the nodes that act on the WORLD (emitters, event objects, attached models — placed only
+  when something reads them, the list kept against `ow3Hangs` because a buff model is PARENTED to a
+  bone at runtime), the click ray's collision shapes (`src/render/modelCollision.ts`), and its own
+  CROSS-FADE (`ow3FadeSkeleton`: the pose it fades into is the bucket's, only the mix is its own;
+  a fade used to leave the path, one body in six in a fight, and keeping it on took a 500-unit
+  fight from 36.7 to 54.6 fps). A
   BILLBOARDED node cannot be IN a shared pose — it faces the camera through the instance's own
   rotation, and putting it there drew a white halo around every Footman's shield — so those
-  SUBTREES are redone per instance in world space and converted back (`ow3FixBillboards`: six of
+  SUBTREES are redone per instance (`ow3RedoNodes`, in instance space like the rest: six of
   a Footman's 57 nodes, worth 16–29% of the frame against shutting those 21-of-69 models out).
   A node with its OWN CLOCK (a global-sequence TRS track, sampled on the instance's `counter`) is
   redone the same way — it used to shut its whole model out, which was the Knight's 214 nodes for
   three leaf attachments and 80% of all skeleton work in a 287-unit scene — and only
   `dontInherit*` still disqualifies a model. **Verify a change here NUMERICALLY,
   never in pixels** — two frames of a living match differ by 6% of their pixels on their own, and
-  both bugs this path had were invisible in a screenshot: compare `instance.worldMatrix ×
-  local[i]` against the per-instance path's `nodes[i].worldMatrix` at the same clip and frame
-  (they agree to ≤0.0011 world units). Those two were that `worldMatrices` is in NODE order while
-  `sortedNodes` is in HIERARCHY order, and that a node which ACTS ON THE WORLD holds a world
-  matrix the next composer captures into a shared pose unless it is redone (`ow3WorldWritten`,
-  which must include nodes that merely USED to carry something — a buff model is parented to a
-  bone and taken away again). The `forced` insight looks like it should pay at FULL quality too —
+  the bugs this path had were invisible in a screenshot: `render-pose-kernel-test.cjs` compares
+  `instance.worldMatrix × local[i]` against the walk's `nodes[i].worldMatrix` through every clip
+  and fade (they agree to ≤0.0002 world units). The standing trap is that a skeleton is in NODE
+  order while `sortedNodes` is in HIERARCHY order. The `forced` insight looks like it should pay at FULL quality too —
   a moving unit re-samples every channel of every node, including the ones its clip is silent
   about — and that was built, proved EXACT (bit-for-bit across 19 models) and **taken back out**,
   because interleaved it is worth nothing and the sign flips between runs: a silent node's sample
   is a miss or a constant, and the instances a move forces are the UNITS, whose clips animate most
   of their skeleton. See docs/video-options.md before reaching for it again.
+- **Drawing a crowd:** read [`docs/video-options.md`](docs/video-options.md) "Drawing a crowd"
+  before touching `mdx/ow3crowd.js` (the viewer patch), `BatchGroup.render` or the draw order in
+  `mapViewer.ts`. On a desktop every body in view goes out in one instanced draw per part of a
+  model: all the skeletons in one float texture, matrix/colour/uv per instance. Two rules keep the
+  picture: a layer blended over its own solid one (`ow3IsSkin`, the team colour under every unit)
+  is drawn at the HEAD of the translucent pass, after the selection rings; and anything drawn alone
+  still uses the crowd's program, because a layer over a layer passes on an EQUAL depth. A new
+  per-instance look is a field of the record (`RECORD`), never a uniform.
+  `ow3Flags.nocrowd` is the control; `render-crowd-test.cjs` compares every draw's inputs.
+  A body in the middle of a clip sends no bones at all: its clip is a texture on the card, composed
+  once (`mdx/ow3clips.js`, "Clips on the graphics card" there; `ow3Flags.noclips`). So
+  `ow3SharedBones` is often null: ask an instance where a bone is with `ow3BonesAt(i)`.
+  With more than 50 units on screen (`BLEND_CROWD`) only heroes blend from clip to clip.
 - **No WebGL:** a GPU Chromium will not use leaves the page with NO WebGL at all since Chromium
   139 — no quiet SwiftShader fallback — so an old machine (the report was a ThinkPad T500's GM45)
   got a menu with no 3D and a black match. `probeWebgl` ([`src/render/webglSupport.ts`](src/render/webglSupport.ts))
@@ -559,6 +610,11 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   closing the window QUITS, as everywhere, so a host's relay goes with it. The DMG is built by
   the workflow when a release is PUBLISHED; check it landed (`gh run list --workflow
   macos-release.yml`), as for the APK.
+- **Linux and Wayland:** read [`docs/linux.md`](docs/linux.md) "A Wayland session plays through
+  X11" before touching [`electron/linuxDisplay.mjs`](electron/linuxDisplay.mjs). A launch that
+  Chromium put on Wayland starts itself again with `--ozone-platform=x11`, or the screen's edges
+  do not scroll reliably (Hyprland). It must be a real argument: `appendSwitch` is too late.
+  `"displayBackend": "wayland"` in `settings.json` opts out.
 - **Linux 32-bit:** read [`docs/linux.md`](docs/linux.md) before touching `electron/legacy/`,
   `tools/build-legacy-main.mjs` or the `linux32` scripts. Electron stopped publishing
   `linux-ia32` after **18.3.15**, so the i386 AppImage is that Electron (Chromium 100, Node 16)
@@ -744,13 +800,20 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   Breaker). A row that names no KIND word restricts no kind: `[Aste] targs1 = notself` admits a
   building, and what keeps the Wand of Mana Stealing off an Arcane Vault is its mana rule — a
   Moon Well, which has a pool, stays legal.
-- **A spell pressed during another's wind-up is KEPT** (`SimWorld.keepCast`, the developer's
-  request). A wind-up (Cast Point + the row's Casting Time, where that column is one) takes no orders,
-  so the second of two quick spells was lost. A PLAYER's press now waits as a `held` queue entry and
-  starts when the caster is free: the instant a one-shot spell goes off, or at a channel's END. It
-  comes before auto-acquire (a map may stop the channel itself between ticks). Once a channel is
-  RUNNING a press still breaks it; a Stop forgets the lot; computers and scripts are refused as
-  before, since they decide again (`tools/tests/sim-cast-hold-test.cjs`).
+  What a bounce, a wave, a ring or an aura REACHES is the same kind test (`targsKindError`), and a
+  WARD is a kind of its own there: only a row that says `ward` (or names no kind, like Blizzard)
+  touches one, so Chain Lightning leaps over it (`tools/tests/sim-ward-targets-test.cjs`).
+- **An order given while a spell is being cast is KEPT** (`SimWorld.keepCast` for a spell or an item,
+  `keepOrder` for every other command; the developer's request, and NOT the original's rule, where any
+  order ends a wind-up unpaid). A PLAYER's order given in a wind-up (Cast Point + the row's Casting
+  Time, where that column is one), or while the caster is in range and only turning, waits as a `held`
+  queue entry and starts when the caster is free: the instant a one-shot spell goes off, or at a
+  channel's END. Spells keep their place; of the other orders the newest wins. **Stop** alone calls the
+  cast off and forgets the lot. A caster still WALKING into range is re-tasked at once, and one whose
+  target gets away lets the spell go for the order that waits. It comes before auto-acquire (a map may
+  stop the channel itself between ticks). Once a channel is RUNNING an order still breaks it; a
+  computer's order is refused in a wind-up and a script's breaks it, as before. A new kind of order
+  goes through `keepOrder` in `Authority.applyOrder` (`tools/tests/sim-cast-hold-test.cjs`).
 - **Orb effects:** read [`docs/orbs.md`](docs/orbs.md) before touching any ATTACK MODIFIER — the orb items, the
   arrow abilities (Searing/Cold/Black/Incinerate), Slow Poison, Envenomed Spears, Feedback, Frost Attack or the
   Mask of Death. They are ONE family under one rule — only **one** orb effect may ride a blow, by a fixed priority
@@ -866,6 +929,11 @@ already played jumps to a keyframe the same way, and only one seek runs at a tim
   **one** of anybody else's — a group is a thing you have command of — which is also why a box
   over your army and an enemy's needs no rule to take only yours. With an order ARMED the pick prefers
   what that order may be aimed at (`aimPrefers`), so a caster never swallows his own click.
+- **The match's cursor:** the armed reticle, the tinted hover hand and the `none` behind a DOM
+  stand-in are worn by the ONE element under the pointer
+  ([`src/ui/pointerCursor.ts`](src/ui/pointerCursor.ts)), never by a class on `<body>` with a
+  `body.x *` rule: that restyled all 727 HUD elements, a 31–41 ms freeze every time an order was
+  armed. Its pulse frames are baked behind the loading screen, and the hover is re-read every frame.
 - **Unplayable area:** read [`docs/unplayable-area.md`](docs/unplayable-area.md) before touching the map border, the
   camera clamp, `GetCameraMargin`/`GetPlayableMapRect`, or anything that asks "is this point on the map". A map
   states its boundary FOUR times over (two w3e flags that mean the same thing, one wpm bit, `SetCameraBounds` in its

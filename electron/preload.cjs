@@ -34,17 +34,23 @@ contextBridge.exposeInMainWorld("ow3native", {
   /**
    * The window is closing (Alt+F4, the X, Exit Program). `fn` is the page's goodbye — a LAN
    * player's `leave` to the relay, so the room hears a departure rather than a drop — and the
-   * shell holds the close until it settles (electron/main.mjs `CLOSE_GRACE_MS` at most).
+   * shell holds the close until it settles (electron/main.mjs `CLOSE_GRACE_MS` at most). Handed
+   * `true`, nobody has confirmed it yet: `false` back keeps the window open, because the page is
+   * asking the player itself (electron/windowClose.mjs).
    */
   onClosing: (fn) => {
-    ipcRenderer.on("ow3:closing", async () => {
+    ipcRenderer.on("ow3:closing", async (_ev, ask) => {
+      let hold = false;
       try {
-        await fn();
+        hold = (await fn(ask === true)) === false;
       } finally {
-        ipcRenderer.send("ow3:close-ready");
+        ipcRenderer.send(hold ? "ow3:close-held" : "ow3:close-ready");
       }
     });
   },
+  /** Exit Program: the shell closes the window, so the close is held for `onClosing` as the X's is.
+   *  A page that closes ITSELF (`window.close()`) is destroyed on the spot, with no `close` event. */
+  exit: () => ipcRenderer.send("ow3:exit"),
   /** Quit and start the game again — how a saved vsync choice is applied without the player
    *  having to do it by hand. */
   relaunch: () => ipcRenderer.invoke("ow3:relaunch"),

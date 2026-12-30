@@ -420,7 +420,7 @@ export class Authority {
     }
     if (ok) {
       // "A normal order clears the queue" (fact 68, see queueUnitOrder), a script's as a player's.
-      this.sim.dropStaleQueue(unitId);
+      this.sim.dropStaleQueue(unitId, s === "stop");
       this.sim.noteOrder(unitId, orderId, kind, x, y, targetId);
     }
     return ok;
@@ -756,6 +756,21 @@ export class Authority {
    *  engine's own 100. Applies to every player who has not been given one of their own. */
   setMapFoodCeiling(value: number | null): void {
     this.defaultFoodCeiling = value === null ? engineFoodCeiling() : Math.max(0, Math.floor(value));
+  }
+
+  /** What a script wrote over a player's food and hero tokens, for the page of a match whose rules
+   *  are on a thread of their own (docs/rules-thread.md): the snapshots carry units, not these. */
+  scriptLedgers(): Array<Array<[number, number]>> {
+    return this.ledgers().map((m) => [...m]);
+  }
+  setScriptLedgers(told: Array<Array<[number, number]>>): void {
+    this.ledgers().forEach((mine, i) => {
+      mine.clear();
+      for (const [player, n] of told[i]) mine.set(player, n);
+    });
+  }
+  private ledgers(): Array<Map<number, number>> {
+    return [this.foodCapAdjust, this.foodUsedAdjust, this.foodCapCeiling, this.heroTokens];
   }
 
   /** Debug "add food" cheat — raise a player's supply cap. */
@@ -1155,7 +1170,7 @@ export class Authority {
           const before = this.sim.units.get(cmd.unitId)?.pendingCast;
           // A press during another spell's wind-up is KEPT for a person (SimWorld.keepCast). A
           // computer looks again in a moment and decides on what it sees then.
-          const ok = this.sim.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y, false, cmd.itemId ?? 0, !this.sim.computerPlayers.has(player));
+          const ok = this.sim.issueCast(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y, false, cmd.itemId ?? 0, this.waits(player));
           if (ok) this.noteCastOrder(cmd.unitId, cmd.code, cmd.targetId, cmd.x, cmd.y);
           // An unqueued cast REPLACES what the unit was told to do next, exactly as an unqueued
           // move does — but only when it actually became the unit's order. That test is what
@@ -1173,21 +1188,22 @@ export class Authority {
         // sealed into a structure it is raising simply refuses to climb out and man a burrow;
         // the caller falls through to an ordinary move, which does queue.
         if (this.sim.units.get(cmd.unitId)?.insideBuild) return false;
-        return this.commands(player, cmd.unitId) && this.sim.issueGarrison(cmd.unitId, cmd.buildingId);
+        return this.commands(player, cmd.unitId) && this.sim.issueGarrison(cmd.unitId, cmd.buildingId, true, this.waits(player));
       case "drink":
         // No ownership gate on the WELL: an ally's Moon Well is drinkable, exactly as an ally's
         // shop is shoppable. Who may drink from it is `issueDrink`'s own judgement — it checks
         // the battery, the alliance and the ability's own `targs1` (which says `organic`, so a
         // Mortar Team gets nothing from one).
-        return this.commands(player, cmd.unitId) && this.sim.issueDrink(cmd.unitId, cmd.wellId);
+        return this.commands(player, cmd.unitId)
+          && ((this.waits(player) ? this.sim.keepOrder(cmd.unitId, { kind: "drink", wellId: cmd.wellId }) : null) ?? this.sim.issueDrink(cmd.unitId, cmd.wellId));
       case "getitem": {
         // A right-click on an item is `smart` aimed at it (GetOrderTargetItem).
-        const ok = this.commands(player, cmd.unitId) && this.sim.issueGetItem(cmd.unitId, cmd.itemId);
+        const ok = this.commands(player, cmd.unitId) && this.sim.issueGetItem(cmd.unitId, cmd.itemId, this.waits(player));
         if (ok) this.sim.noteOrder(cmd.unitId, ORDER_IDS.smart, "target", 0, 0, 0, cmd.itemId);
         return ok;
       }
       case "useitem": {
-        const ok = this.commands(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y, cmd.itemId ?? 0);
+        const ok = this.commands(player, cmd.unitId) && this.sim.useItem(cmd.unitId, cmd.slot, cmd.targetId, cmd.x, cmd.y, cmd.itemId ?? 0, false, this.waits(player));
         // Using an item is an ORDER, and it is the slot's: 852008–852013 (SPECIAL_ORDERS). A map
         // that wants to know an item is being used before its effect lands has only this to go
         // on — DotA compares GetIssuedOrderId against all six.
@@ -1206,16 +1222,16 @@ export class Authority {
           if (!held) return false;
           return this.sim.queueOrder(cmd.unitId, { kind: "dropitem", slot: cmd.slot, itemId: held.id, x: cmd.x, y: cmd.y });
         }
-        this.sim.dropItem(cmd.unitId, cmd.slot, cmd.x, cmd.y);
+        this.sim.dropItem(cmd.unitId, cmd.slot, cmd.x, cmd.y, this.waits(player));
         return true;
       }
       case "sellitem":
-        return this.commands(player, cmd.unitId) && this.sim.issueSellItem(cmd.unitId, cmd.slot, cmd.shopId);
+        return this.commands(player, cmd.unitId) && this.sim.issueSellItem(cmd.unitId, cmd.slot, cmd.shopId, this.waits(player));
       case "giveitem":
         // The GIVER must be the issuer's; the receiver need only be FRIENDLY — an ally's hero
         // takes an item dropped on it exactly as one of your own does (WC3), and the sim's
         // `issueGiveItem` is what refuses an enemy.
-        return this.commands(player, cmd.unitId) && this.sim.issueGiveItem(cmd.unitId, cmd.slot, cmd.targetId);
+        return this.commands(player, cmd.unitId) && this.sim.issueGiveItem(cmd.unitId, cmd.slot, cmd.targetId, this.waits(player));
       case "shopbuyer":
         // The SHOP is deliberately not ownership-checked — a neutral Goblin Merchant belongs
         // to nobody, which is the entire point. What must be the issuer's is the unit it
@@ -1237,8 +1253,7 @@ export class Authority {
         // not trusted to only ever rally rally-capable buildings.
         if (!this.manages(player, cmd.unitId)) return false;
         if (!this.sim.units.get(cmd.unitId)?.building?.producesUnits && !this.sim.acceptsRally(cmd.unitId)) return false;
-        this.sim.setRally(cmd.unitId, cmd.x, cmd.y, cmd.kind, cmd.targetId);
-        return true;
+        return this.sim.setRally(cmd.unitId, cmd.x, cmd.y, cmd.kind, cmd.targetId, cmd.queued);
       case "swapitem":
         if (!this.commands(player, cmd.unitId)) return false;
         this.sim.swapItems(cmd.unitId, cmd.from, cmd.to);
@@ -1636,7 +1651,7 @@ export class Authority {
         // "load" and 852047 "unload" aimed at the passenger, 852048 "unloadall" at the point
         // (UI\TriggerData.txt: UnitOrderUnload is a unit-target order, UnitOrderUnloadAll a
         // point one). Risk Europe remembers the ship's load and unload targets from them.
-        if (!this.commands(player, cmd.transportId) || !this.commands(player, cmd.unitId) || !this.sim.issueLoad(cmd.transportId, cmd.unitId)) return false;
+        if (!this.commands(player, cmd.transportId) || !this.commands(player, cmd.unitId) || !this.sim.issueLoad(cmd.transportId, cmd.unitId, this.waits(player))) return false;
         this.sim.noteOrder(cmd.transportId, orderStringToId("load"), "target", 0, 0, cmd.unitId);
         return true;
       case "unloadone":
@@ -1665,6 +1680,12 @@ export class Authority {
     }
   }
 
+
+  /** Does what this player orders wait for a cast in progress (SimWorld.keepOrder, keepCast)? A
+   *  person's does. A computer looks again in a moment and decides on what it sees then. */
+  private waits(player: number): boolean {
+    return !this.sim.computerPlayers.has(player);
+  }
 
   /**
    * Route an order to a unit: either append it to the unit's shift-queue, or execute it
@@ -1709,6 +1730,9 @@ export class Authority {
       return (o.kind === "stop" && !queued) || this.sim.queueOrder(id, o);
     }
     if (queued) return this.sim.queueOrder(id, o);
+    // An order to a unit in the middle of a cast waits until the spell has gone off.
+    const kept = this.waits(player) ? this.sim.keepOrder(id, o) : null;
+    if (kept !== null) return kept;
     // A GROUP order does not break a channel: the Archmage raining Blizzard among the Footmen it
     // moves keeps raining, and takes the order when the channel ends. Selected alone (or with
     // only other channellers) the order is meant for him and interrupts as it always has.

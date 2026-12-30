@@ -84,7 +84,9 @@ export function registerSaveClasses(): void {
     // hold nothing. What a dormant unit is OWED (`dormantOwed`) is state, and is saved.
     "sliceUnits", "sliceAt", "sliceDoneObj", "sliceDoneStep", "scanGrid", "scanIndex", "scanVersion", "scanMaxRadius",
     "ownerCells", "nearHostile", "dormantStride", "stepMul"]);
-  registerSaveClass("sim.PathingGrid", PathingGrid);
+  // `kernel` is the sim kernel's copy of the grid's layers (src/sim/kernel.ts) — a copy, not
+  // state. A load writes the layers themselves, so the copy is marked stale and made again.
+  registerSaveClass<PathingGrid>("sim.PathingGrid", PathingGrid, ["kernel"], { load: (g) => g.kernelStale() });
   registerSaveClass("sim.TechState", TechState);
   registerSaveClass("sim.MatchStats", MatchStats);
   registerSaveClass("sim.BlightGrid", BlightGrid);
@@ -125,7 +127,7 @@ export function registerSaveClasses(): void {
   registerSaveClass("ai.CreepView", CreepView);
   registerSaveClass("ai.AiCaster", AiCaster);
   registerSaveClass("ai.AiPlayer", AiPlayer);
-  registerSaveClass("ai.ScriptAi", ScriptAi);
+  registerSaveClass<ScriptAi>("ai.ScriptAi", ScriptAi, [], { load: (ai) => ai.rewireCasters() });
   registerSaveClass("ai.CasterSeat", CasterSeat);
   registerSaveClass("ai.ScriptSeat", ScriptSeat);
   registerSaveClass("ai.ScriptCaptain", ScriptCaptain);

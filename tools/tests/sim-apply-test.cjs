@@ -36,7 +36,9 @@ function record(over = {}) {
     invulnerable: false, weapon: null, swingWeapon: null,
     level: 0, xp: 0, skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
     worker: null, building: null, abilities: [], buffs: [], inventory: [], garrison: [], garrisonCap: 0,
-    isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", isIllusion: false, illusionOf: 0, mercenary: false, foodFree: false,
+    isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", timedLifeBuff: "", weapons: [], weaponsOn: 0,
+    stunned: false, silenced: false, hexed: false, disarmed: false, webbed: false, magicImmune: false, locust: false, mechanical: false, isPeon: false, sapper: false, ancient: false,
+     isIllusion: false, illusionOf: 0, mercenary: false, foodFree: false,
     guardX: 0, guardY: 0, buildPending: null, orderQueue: [], pendingCast: null,
     ...over,
   };
@@ -191,6 +193,11 @@ console.log("field semantics the readers depend on");
     id: 9, typeId: "hkee", // a morph keeps the id and rewrites the type
     building: { constructionLeft: 5, buildTimeTotal: 140, queue: [{ kind: "unit", unitId: "hpea", timeLeft: 3, buildTime: 15 }], producesUnits: true, rallyX: 50, rallyY: 60, rallyKind: "point", rallyTargetId: 0 },
   }));
+  const flags = (rallyNext) => {
+    writeUnitSnapshot(u, payloadUnit({ id: 9, typeId: "hkee", building: { constructionLeft: 5, buildTimeTotal: 140, queue: [{ kind: "unit", unitId: "hpea", timeLeft: 3, buildTime: 15 }], producesUnits: true, rallyX: 50, rallyY: 60, rallyKind: "point", rallyTargetId: 0, ...(rallyNext ? { rallyNext } : {}) } }));
+    return u.building.rallyNext?.length ?? 0;
+  };
+  check("a rally route's queued flags land, and go when the host has none", [flags([{ kind: "point", x: 1, y: 2, targetId: 0 }]), flags()], [1, 0]);
   check("typeId follows a morph", u.typeId, "hkee");
   check("the building patch keeps def-derived fields the wire omits", [u.building.goldCost, u.building.builderIds], [385, [7]]);
   check("…while landing the carried ones", [u.building.constructionLeft, u.building.queue.length, u.building.rallyX], [5, 1, 50]);
@@ -217,6 +224,20 @@ console.log("mines keep their last reading; items follow the units' rule");
   const res2 = applyWorldSnapshot(w, snap2, () => null);
   check("eyes back on the mine writes the reading", w.mines.get(4).gold, 900);
   check("an item already modelled is not re-reported", res2.createdItems, []);
+}
+
+console.log("a slot an orb woke is the one the payload's weapon is written on");
+{
+  const slot = (n, enabled, damage) => ({ slot: n, enabled, damage, targets: n ? ["air"] : ["ground"] });
+  const ground = slot(0, true, 20), air = slot(1, false, 5);
+  const w = world([record({ id: 1, weapons: [ground, air], weapon: ground })]);
+  const say = (over) => applyWorldSnapshot(w, { recipient: 2, time: 1, timeOfDay: 8, dawnDusk: true, commands: 0, stash: { gold: 0, lumber: 0 }, research: {}, mines: [], items: [], units: [payloadUnit({ id: 1, ...over })] }, () => null);
+  say({ weaponsOn: 3, weapon: { damage: 31 }, stunned: true });
+  const u = w.units.get(1);
+  check("both slots are live, and the first is still the unit's own", [ground.enabled, air.enabled, u.weapon === ground, u.weapon.damage], [true, true, true, 31]);
+  check("and it is stunned", u.stunned, true);
+  say({ weaponsOn: 2, weapon: { damage: 44 } });
+  check("the first gone dark, the second is its weapon and keeps its own targets", [u.weapon === air, u.weapon.damage, u.weapon.targets[0], ground.damage], [true, 44, "air", 31]);
 }
 
 console.log(failed === 0 ? "\nsnapshot applier: all checks passed" : `\nsnapshot applier: ${failed} check(s) failed`);

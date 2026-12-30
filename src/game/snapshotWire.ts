@@ -53,7 +53,7 @@ export type WireSnapshot = Omit<WorldSnapshot, "units" | "projectiles"> & { hot:
 /** Bumped when the binary layout changes. Carried in the blob so a mismatched decode fails
  *  loudly at the header rather than as garbage fields three units in. The relay's
  *  `PROTOCOL_VERSION` still gates the SESSION; this gates the blob. */
-const CODEC_VERSION = 25; // 25: an ability carries the cooldown a script gave its last cast (24: a unit carries `diving` (23: a shop that is not a building carries its shelf (22: a projectile carries its shooter's owner, for its team colour (21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id))))
+const CODEC_VERSION = 27; // 27: a unit carries what its buffs took away, its live weapon slots, its classifications and a script's timed life, an ability its spellbook (26: a rally point carries the flags queued behind it (25: an ability carries the cooldown a script gave its last cast (24: a unit carries `diving` (23: a shop that is not a building carries its shelf (22: a projectile carries its shooter's owner, for its team colour (21: a buff carries how much larger it draws its holder (20: a unit carries its caster training's level and a buff the rank it was laid at (19: a unit carries `hideOnMinimap` (18: a unit carries its own abilities' script field writes, and an item's rows cross as writes (17: a unit carries the script-edited abilities of the items it holds (16: a buff carries its polarity (SimBuff.hostile — the Status tooltip's red title) (15: a building carries `spiked` (Spiked Barricades' art) (14: a unit carries its armour CLASS (Reinforced Burrows, an uprooted Ancient) (13: a projectile carries its fade (12: a unit that is not a building carries its rally point (11: mana is f32, item charges u16, and the second flags byte adds asleep + a script-set name (10: a second flags byte carries uprooted/morphT/portalLeft/immolation, the unit's sight rides beside it, and hp/maxHp are u32 (9: owner/team are SIGNED bytes (the neutrals are -1), and a building carries the gold mine it stands on (8: a buff's art carries the node its holder RIDES and the carrier's loop (7: a projectile carries its `Missilearc` (6: a buff carries the duration it started at (the denominator of an expiry bar) (5: a unit carries its Hex critter skin; 4: a buff's art carries its SIZE variant; 3: a pending build's `paid` flag; 2: buffs carry their `B….` row id))))
 
 const TWO_PI = Math.PI * 2;
 
@@ -436,7 +436,7 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
 
   if (s.building) {
     const b = s.building;
-    w.u8((b.producesUnits ? 1 : 0) | (b.stock ? 2 : 0) | (b.selfBuilds ? 4 : 0) | (b.mineId ? 8 : 0) | (b.stalled ? 16 : 0) | (b.spiked ? 32 : 0));
+    w.u8((b.producesUnits ? 1 : 0) | (b.stock ? 2 : 0) | (b.selfBuilds ? 4 : 0) | (b.mineId ? 8 : 0) | (b.stalled ? 16 : 0) | (b.spiked ? 32 : 0) | (b.rallyNext ? 64 : 0));
     w.f32(b.constructionLeft);
     w.f32(b.buildTimeTotal);
     w.f32(b.rallyX);
@@ -448,6 +448,7 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
     w.u16(w.intern(b.queue.length ? JSON.stringify(b.queue) : "[]")); // an idle building's, unstringified
     if (b.stock) w.u16(w.intern(JSON.stringify(b.stock)));
     if (b.mineId) w.u32(b.mineId);
+    if (b.rallyNext) w.u16(w.intern(JSON.stringify(b.rallyNext))); // shift-queued flags: rare and small
   }
   if (s.shelf) w.u16(w.intern(JSON.stringify(s.shelf))); // the same small JSON a building's shelf is
 
@@ -461,12 +462,14 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
     // STATE crosses — the counter is the authority's. Bit 3: a script's own cooldown follows
     // (SimAbility.scriptCooldown), which the client's card prints.
     const scripted = a.scriptCooldown !== undefined;
-    w.u8((a.autocastOn ? 1 : 0) | ((a.disableCount ?? 0) > 0 ? 2 : 0) | ((a.hideCount ?? 0) > 0 ? 4 : 0) | (scripted ? 8 : 0));
+    // Bit 4: it lies in a spellbook (SimAbility.book), so it is on that page and off the card.
+    w.u8((a.autocastOn ? 1 : 0) | ((a.disableCount ?? 0) > 0 ? 2 : 0) | ((a.hideCount ?? 0) > 0 ? 4 : 0) | (scripted ? 8 : 0) | (a.book ? 16 : 0));
     w.f32(a.cooldownLeft);
     if (scripted) {
       w.f32(a.scriptCooldown!);
       w.f32(a.scriptCooldownRow ?? 0);
     }
+    if (a.book) w.u16(w.intern(a.book));
   }
 
   w.u8(s.buffs.length);
@@ -573,6 +576,27 @@ function writeUnit(w: Writer, s: UnitSnapshot): void {
     w.f32(s.rally.rallyY);
     w.u16(w.intern(s.rally.rallyKind));
     w.u32(s.rally.rallyTargetId);
+    w.u16(w.intern(s.rally.rallyNext ? JSON.stringify(s.rally.rallyNext) : ""));
+  }
+  // A third set of flags (the second is full too): what its buffs took away, what it may be hit
+  // by and with, and a script's clock.
+  // The clock itself rides the summon block on a summon, and here on anything else.
+  w.u16((s.stunned ? 1 : 0) | (s.silenced ? 2 : 0) | (s.hexed ? 4 : 0) | (s.disarmed ? 8 : 0) | (s.timedLifeBuff ? 16 : 0)
+    | (s.webbed ? 32 : 0) | (s.magicImmune ? 64 : 0) | (s.locust ? 128 : 0)
+    | ((s.weaponsOn & 3) << 8) | (s.mechanical ? 0x400 : 0) | (s.isPeon ? 0x800 : 0) | (s.sapper ? 0x1000 : 0) | (s.ancient ? 0x2000 : 0)
+    | (s.classOverrides ? 0x4000 : 0));
+  if (s.classOverrides) {
+    // `UnitAddType` reaches unittypes 9-20 alone: which it has changed, and to what.
+    let set = 0;
+    for (const [t, on] of Object.entries(s.classOverrides)) set |= (on ? 0x1001 : 1) << (Number(t) - 9);
+    w.u32(set);
+  }
+  if (s.timedLifeBuff) {
+    w.u16(w.intern(s.timedLifeBuff));
+    if (!s.isSummon) {
+      w.f32(s.summonLeft);
+      w.f32(s.summonMax);
+    }
   }
 }
 
@@ -654,7 +678,19 @@ function readUnit(r: Reader): UnitSnapshot {
     summonLeft: 0,
     summonMax: 0,
     raisedBy: "",
-    timedLifeBuff: "", // never sent — see RenderUnit.timedLifeBuff
+    timedLifeBuff: "", // …read below with the four after it, off the last flags
+    stunned: false,
+    silenced: false,
+    hexed: false,
+    disarmed: false,
+    webbed: false,
+    magicImmune: false,
+    weaponsOn: 0,
+    locust: false,
+    mechanical: false,
+    isPeon: false,
+    sapper: false,
+    ancient: false,
     isIllusion: (flags & F_IS_ILLUSION) !== 0,
     illusionOf: 0,
     mercenary: false, // …read below, off the hold byte's top bit
@@ -753,6 +789,7 @@ function readUnit(r: Reader): UnitSnapshot {
     const stock = bf & 2 ? JSON.parse(r.str()) : null;
     const mineId = bf & 8 ? r.u32() : 0;
     s.building = { constructionLeft, buildTimeTotal, queue, producesUnits: (bf & 1) !== 0, selfBuilds: (bf & 4) !== 0, stalled: (bf & 16) !== 0, spiked: (bf & 32) !== 0, rallyX, rallyY, rallyKind, rallyTargetId, stock, mineId };
+    if (bf & 64) s.building.rallyNext = JSON.parse(r.str());
   }
   if (hold & 0x20) s.shelf = JSON.parse(r.str());
 
@@ -768,6 +805,7 @@ function readUnit(r: Reader): UnitSnapshot {
       a.scriptCooldown = r.f32();
       a.scriptCooldownRow = r.f32();
     }
+    if (flags & 16) a.book = r.str();
     s.abilities.push(a);
   }
 
@@ -871,7 +909,36 @@ function readUnit(r: Reader): UnitSnapshot {
   if (ex & 4) s.portalLeft = r.f32();
   if (ex & 8) s.immolation = r.str();
   if (ex & 64) s.nameOverride = r.str();
-  if (ex & 128) s.rally = { rallyX: r.f32(), rallyY: r.f32(), rallyKind: r.str() as RallyPoint["rallyKind"], rallyTargetId: r.u32() };
+  if (ex & 128) {
+    s.rally = { rallyX: r.f32(), rallyY: r.f32(), rallyKind: r.str() as RallyPoint["rallyKind"], rallyTargetId: r.u32() };
+    const next = r.str();
+    if (next) s.rally.rallyNext = JSON.parse(next);
+  }
+  const off = r.u16();
+  s.stunned = (off & 1) !== 0;
+  s.silenced = (off & 2) !== 0;
+  s.hexed = (off & 4) !== 0;
+  s.disarmed = (off & 8) !== 0;
+  s.webbed = (off & 32) !== 0;
+  s.magicImmune = (off & 64) !== 0;
+  s.locust = (off & 128) !== 0;
+  s.weaponsOn = (off >> 8) & 3;
+  s.mechanical = (off & 0x400) !== 0;
+  s.isPeon = (off & 0x800) !== 0;
+  s.sapper = (off & 0x1000) !== 0;
+  s.ancient = (off & 0x2000) !== 0;
+  if (off & 0x4000) {
+    const set = r.u32();
+    s.classOverrides = {};
+    for (let i = 0; i < 12; i++) if (set & (1 << i)) s.classOverrides[i + 9] = (set & (0x1000 << i)) !== 0;
+  }
+  if (off & 16) {
+    s.timedLifeBuff = r.str();
+    if (!s.isSummon) {
+      s.summonLeft = r.f32();
+      s.summonMax = r.f32();
+    }
+  }
 
   return s;
 }

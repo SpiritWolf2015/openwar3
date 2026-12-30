@@ -715,6 +715,8 @@ export interface JassItem {
   pawnable?: boolean;
   /** SetItemPlayer — the item's own player (absent = Neutral Passive). See GetItemPlayer. */
   player?: number;
+  /** RemoveItem has been called on it: the handle is a dead one (see GetItemTypeId). */
+  removed?: boolean;
 }
 
 /** Where an item is right now — the bridge's answer for a JASS `item` handle. Mirrors
@@ -2733,7 +2735,7 @@ export class Runtime {
   unitForSim(u: { id: number; typeId: string; owner: number; x: number; y: number; facing: number }): JassValue {
     let hid = this.simUnitHandles.get(u.id);
     if (hid === undefined) {
-      const ju: JassUnit = { handleId: 0, player: u.owner, typeId: u.typeId, x: u.x, y: u.y, facing: u.facing, simId: u.id };
+      const ju: JassUnit = { handleId: 0, player: this.hooks?.getUnitOwner?.(u.id) ?? u.owner, typeId: u.typeId, x: u.x, y: u.y, facing: u.facing, simId: u.id };
       ju.handleId = this.handles.alloc(ju);
       this.simUnitHandles.set(u.id, (hid = ju.handleId));
     } else {

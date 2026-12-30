@@ -6,6 +6,7 @@ import { LayeredDataSource } from "../vfs/layered";
 import type { DataSource } from "../vfs/types";
 import { decodeGameText } from "../vfs/gameText";
 import { ResponsePacing, type PaceBody } from "./responsePacing";
+import { soundLength } from "./soundLength";
 
 // Unit voice lines & sound effects, sourced entirely from the real WC3 sound data
 // (the safest source of truth). Mappings, verified against the real game data:
@@ -108,6 +109,8 @@ export interface SoundLabelParams {
  *  src/jass/natives/sound.ts). Purely a value object — the SoundBoard never sees a
  *  JASS handle, only an opaque `id` to key the playing voice by. */
 export interface ScriptSoundSpec {
+  /** Seconds, as the script declared it (SetSoundDuration), or 0: for a board nobody hears. */
+  duration?: number;
   file: string; // MPQ path of the WAV/MP3
   volume: number; // 0–127 (WC3 scale)
   pitch: number;
@@ -183,6 +186,12 @@ const CHANNEL_VOICES = 16;
 /** How long a field's looping bed takes to die away when its field ends, in seconds. OURS: no file
  *  states one; long enough not to click, short enough not to outlast the fire. */
 const LOOP_FADE_S = 0.4;
+/** How far a sustained bed carries when no AbilitySounds row names its file: what the loops of that
+ *  table all say (`DrainLoop`, `SiphonManaLoop`, `CycloneLoop`…: MinDistance 600, MaxDistance
+ *  100000, DistanceCutoff 2000). */
+const LOOP_MIN_DISTANCE = 600;
+const LOOP_MAX_DISTANCE = 100000;
+const LOOP_CUTOFF = 2000;
 
 /** The decoded-PCM cache (`SoundBoard.buffers`) may never hold more than this many bytes.
  *  This budget is OURS — no file in the install describes one — and is sized so the cache
@@ -601,6 +610,7 @@ export class SoundBoard {
     if (l && l.px === target[0] && l.py === target[1] && l.pz === target[2] && l.fx === fx && l.fy === fy && l.fz === fz) return;
     this.listener = { px: target[0], py: target[1], pz: target[2], fx, fy, fz };
     this.applyListener();
+    if (this.loopOwner.size) this.reachLoops();
   }
 
   private applyListener(): void {
@@ -1181,7 +1191,10 @@ export class SoundBoard {
    *  caller can drive it through setPathLoop keyed on the FIELD, which is what makes two
    *  Blizzards on the ground at once share one howl instead of stacking two. */
   abilityLoopPath(label: string): string {
-    return (label && this.resolve("ability", label)?.paths[0]) || "";
+    const row = label ? this.resolve("ability", label) : null;
+    const path = row?.paths[0] ?? "";
+    if (row && path) this.loopRows.set(path, row); // how far it carries, for setPathLoop
+    return path;
   }
 
   /** Play the sound an MDX SND event object names, by its 4-char code — the same
@@ -1214,7 +1227,7 @@ export class SoundBoard {
   /** Start/stop a named looping sound from UISounds.slk (e.g. building construction).
    *  Idempotent. */
   setLoop(name: string, on: boolean): void {
-    this.namedLoop(name, on, "ui");
+    this.namedLoop(name, on, "ui", VG_UI);
   }
 
   /** Start/stop a named looping sound from AmbienceSounds.slk. The rows that carry the
@@ -1276,21 +1289,76 @@ export class SoundBoard {
     }
   }
 
-  /** Start/stop a looping WAV given straight by PATH, positioned in the world — the
-   *  sustained bed under a channelled spell (Blizzard's BlizzardLoop1.wav). Distinct
-   *  from `setLoop`, which resolves a named row out of UISounds.slk; these effect-folder
-   *  WAVs have no SLK row at all. Idempotent, and keyed per caster.
-   *  The panner is placed once at `at` — a channelled field never moves.
-   *
-   *  The never-stack rule reaches a sustained bed too, and it is where WC3 states it
-   *  outright: the looping construction/movement rows of AmbienceSounds.slk are exactly
-   *  the ones flagged NODUPLICATES (see pickVariant). So two Blizzards cast at once are
-   *  two fields but ONE howl — the second caster queues behind the first instead of
-   *  laying an identical loop over it, and inherits the bed if its own field outlives
-   *  the owner's. */
+  /** The AbilitySounds row each looping WAV was named by (abilityLoopPath). */
+  private readonly loopRows = new Map<string, Clip>();
+  /** Where every path loop asked for is — playing or queued — and how loud it is when heard. */
+  private readonly loopSpots = new Map<string, { at?: SoundPos; gain: number; hushed: boolean }>();
+
+  /** How far a bed carries: its row's own DistanceCutoff. */
+  private loopReach(path: string): number {
+    return this.loopRows.get(path)?.cutoff || LOOP_CUTOFF;
+  }
+
+  private loopHeard(key: string, path: string): boolean {
+    const at = this.loopSpots.get(key)?.at;
+    return !at || !this.listener || this.distanceTo(at) <= this.loopReach(path);
+  }
+
+  /** A bed past its row's DistanceCutoff is not heard at all, like any one-shot (playPool) — but a
+   *  bed goes on for seconds while the camera and its source move, so it is asked again whenever
+   *  either does, and let down or brought up over LOOP_FADE_S. One that nobody can hear also gives
+   *  the file up to a field waiting for it that CAN be heard: there is one copy of a howl, and it
+   *  belongs beside the listener. */
+  private reachLoops(): void {
+    for (const [path, owner] of [...this.loopOwner]) {
+      let key = owner;
+      if (!this.loopHeard(owner, path)) {
+        const queue = this.loopQueue.get(path);
+        const i = queue?.findIndex((w) => this.loopHeard(w.key, path)) ?? -1;
+        if (i >= 0) {
+          key = queue![i].key;
+          queue![i] = { key: owner, ...this.loopSpots.get(owner)! };
+          this.handLoop(path, owner, key);
+        }
+      }
+      const spot = this.loopSpots.get(key);
+      const level = this.loopGains.get(key);
+      const hushed = !this.loopHeard(key, path);
+      if (!spot || !level || !this.ctx || spot.hushed === hushed) continue;
+      spot.hushed = hushed;
+      const now = this.ctx.currentTime;
+      level.gain.cancelScheduledValues?.(now);
+      level.gain.setValueAtTime(level.gain.value, now);
+      level.gain.linearRampToValueAtTime(hushed ? 0 : spot.gain * this.groupScale(VG_SPELLS), now + LOOP_FADE_S);
+    }
+  }
+
+  /** The playing copy of `path` changes hands: the same source, heard from `to`'s spot. */
+  private handLoop(path: string, from: string, to: string): void {
+    const move = <V>(m: Map<string, V>): void => {
+      const v = m.get(from);
+      m.delete(from);
+      if (v !== undefined) m.set(to, v);
+    };
+    move(this.loops);
+    move(this.loopGains);
+    move(this.loopPanners);
+    this.loopOwner.set(path, to);
+    const spot = this.loopSpots.get(to);
+    if (spot) spot.hushed = this.loopSpots.get(from)?.hushed ?? false;
+    if (spot?.at) this.placeLoop(to, spot.at);
+  }
+
   /** Carry a playing path loop to a new spot — for a bed whose source WALKS (the Tornado's).
    *  A no-op for one still decoding or never placed in the world. */
   movePathLoop(key: string, at: SoundPos): void {
+    const spot = this.loopSpots.get(key);
+    if (spot) spot.at = at;
+    this.placeLoop(key, at);
+    if (spot) this.reachLoops();
+  }
+
+  private placeLoop(key: string, at: SoundPos): void {
     const p = this.loopPanners.get(key);
     if (!p) return;
     const z = at.z ?? 0;
@@ -1305,15 +1373,30 @@ export class SoundBoard {
   /** …and its gain, so a bed that ends can be faded (LOOP_FADE_S). */
   private readonly loopGains = new Map<string, GainNode>();
 
+  /** Start/stop a looping WAV given straight by PATH, positioned in the world — the
+   *  sustained bed under a channelled spell (Blizzard's BlizzardLoop1.wav). Distinct
+   *  from `setLoop`, which resolves a named row out of UISounds.slk. How far it carries is its
+   *  AbilitySounds row's business (`reachLoops`), and it is a SPELL to the volume groups: played
+   *  outside them it ignored the Sound slider, and at half volume drowned everything else.
+   *  Idempotent, and keyed per caster.
+   *
+   *  The never-stack rule reaches a sustained bed too, and it is where WC3 states it
+   *  outright: the looping construction/movement rows of AmbienceSounds.slk are exactly
+   *  the ones flagged NODUPLICATES (see pickVariant). So two Blizzards cast at once are
+   *  two fields but ONE howl — the second caster queues behind the first instead of
+   *  laying an identical loop over it, and inherits the bed if its own field outlives
+   *  the owner's. */
   setPathLoop(key: string, path: string, on: boolean, at?: SoundPos, gain = 0.6): void {
     if (on) {
       if (this.loops.has(key) || this.loopFile.get(key) === path) return;
       if (!path || !this.vfs.exists(path)) return;
+      this.loopSpots.set(key, { at, gain, hushed: false });
       const owner = this.loopOwner.get(path);
       if (owner !== undefined && owner !== key) {
         const queue = this.loopQueue.get(path) ?? this.loopQueue.set(path, []).get(path)!;
         queue.push({ key, at, gain });
         this.loopFile.set(key, path);
+        this.reachLoops(); // the one playing may be out of earshot, and this one not
         return;
       }
       if (!this.audible()) return;
@@ -1321,14 +1404,21 @@ export class SoundBoard {
       this.loops.set(key, placeholder); // reserve synchronously so we don't double-start
       this.loopOwner.set(path, key);
       this.loopFile.set(key, path);
-      const clip: Clip = { paths: [path], gain, pitch: 1, pitchVar: 0, threeD: true, refDist: 800, maxDist: 10000, cutoff: 0 };
+      const row = this.loopRows.get(path);
+      const clip: Clip = { paths: [path], gain, pitch: 1, pitchVar: 0, threeD: true, refDist: row?.refDist || LOOP_MIN_DISTANCE, maxDist: row?.maxDist || LOOP_MAX_DISTANCE, cutoff: this.loopReach(path) };
       void this.buffer(path).then((buf) => {
         // Bail if the loop was stopped (or restarted) while the WAV was decoding —
         // otherwise a Blizzard cancelled mid-load leaves its wind howling forever.
-        if (!buf || !this.ctx || !this.master || this.loops.get(key) !== placeholder) return;
+        if (!buf || !this.ctx || !this.master || this.loops.get((key = this.loopOwner.get(path) ?? key)) !== placeholder) return;
         const src = this.source(buf, clip);
         src.loop = true;
-        const level = this.gain(clip.gain);
+        const spot = this.loopSpots.get(key);
+        at = spot?.at ?? at;
+        const level = this.gain(clip.gain, VG_SPELLS);
+        if (spot && !this.loopHeard(key, path)) {
+          spot.hushed = true;
+          level.gain.value = 0;
+        }
         this.loopGains.set(key, level);
         const g = src.connect(level);
         if (at && this.listener) {
@@ -1345,6 +1435,7 @@ export class SoundBoard {
       const file = this.loopFile.get(key);
       this.loopFile.delete(key);
       this.loopPanners.delete(key);
+      this.loopSpots.delete(key);
       const src = this.loops.get(key);
       const level = this.loopGains.get(key);
       this.loopGains.delete(key);
@@ -1370,10 +1461,11 @@ export class SoundBoard {
         return;
       }
       this.loopOwner.delete(file);
-      const next = queue?.shift();
+      // The next to have it: one that can be heard, if there is one.
+      const next = queue?.splice(Math.max(0, queue.findIndex((w) => this.loopHeard(w.key, file))), 1)[0];
       if (next) {
         this.loopFile.delete(next.key); // it's no longer waiting — let the start path run
-        this.setPathLoop(next.key, file, true, next.at, next.gain); // the bed carries on at their spot
+        this.setPathLoop(next.key, file, true, this.loopSpots.get(next.key)?.at ?? next.at, next.gain); // the bed carries on at their spot
       }
     }
   }
@@ -1456,10 +1548,45 @@ export class SoundBoard {
     return null;
   }
 
+  /**
+   * THE RULES THREAD's board (docs/rules-thread.md): nobody hears it, but the script goes on
+   * asking it which of its sounds are still playing, so it keeps the time of each. `now` is the
+   * game's clock, in seconds.
+   */
+  deafen(now: () => number): void {
+    this.deaf = { now, until: new Map(), lengths: new Map() };
+  }
+  private deaf: { now: () => number; until: Map<number, { from: number; file: string; seconds: number }>; lengths: Map<string, number> } | null = null;
+  /** A file's length, read in the background; 0 until it is known. */
+  private deafLength(file: string): number {
+    const { lengths } = this.deaf!;
+    const known = lengths.get(file);
+    if (known === undefined) {
+      lengths.set(file, 0);
+      // A file that says nothing of its length is over at once rather than never.
+      void this.vfs.read(file).then((b) => lengths.set(file, soundLength(b) || 0.01), () => lengths.set(file, 0.01));
+    }
+    return known ?? 0;
+  }
+  private deafPlaying(id: number): boolean {
+    const s = this.deaf!.until.get(id);
+    if (!s) return false;
+    const seconds = s.seconds || this.deafLength(s.file);
+    if (seconds > 0 && this.deaf!.now() >= s.from + seconds) this.deaf!.until.delete(id);
+    return this.deaf!.until.has(id);
+  }
+
   playScript(id: number, s: ScriptSoundSpec, onStart?: () => void): boolean {
     this.stopScript(id, false); // StartSound on a live handle restarts it
     const file = this.scriptSoundPath(s.file);
     if (!file) return false;
+    if (this.deaf) {
+      const seconds = s.looping ? Infinity : (s.duration ?? 0) / (s.pitch > 0 ? s.pitch : 1);
+      this.deaf.until.set(id, { from: this.deaf.now(), file, seconds });
+      if (!seconds) this.deafLength(file);
+      onStart?.();
+      return true;
+    }
     if (file !== s.file) s = { ...s, file };
     if (!this.audible()) return false;
     const positional = s.is3D && !!s.at && !!this.listener;
@@ -1508,6 +1635,7 @@ export class SoundBoard {
    *  are in units no file we have documents, so rather than invent a rate→seconds curve we
    *  ramp over a short fixed FADE_SECONDS and say so. Everything else here is exact. */
   stopScript(id: number, fadeOut: boolean): void {
+    this.deaf?.until.delete(id);
     const v = this.scripts.get(id);
     if (!v) return;
     this.scripts.delete(id);
@@ -1526,7 +1654,7 @@ export class SoundBoard {
   /** GetSoundIsPlaying. True from the moment StartSound commits (through the decode) until
    *  the clip ends or is stopped. */
   isScriptPlaying(id: number): boolean {
-    return this.scripts.has(id);
+    return this.deaf ? this.deafPlaying(id) : this.scripts.has(id);
   }
 
   /** Re-place a playing 3D sound — SetSoundPosition on a live handle, and the per-frame
@@ -1822,6 +1950,7 @@ export class SoundBoard {
   fileDurationMs(path: string): number {
     const cached = this.decoded.get(path);
     if (cached !== undefined) return Math.round(cached * 1000);
+    if (this.deaf) return this.vfs.exists(path) ? Math.round(this.deafLength(path) * 1000) : 0;
     if (this.vfs.exists(path)) void this.buffer(path);
     return 0;
   }
@@ -2089,8 +2218,25 @@ export class SoundBoard {
    *  for the one-shot pools (they're a second long); the music bus holds a live gain. */
   private gain(value: number, group?: number): GainNode {
     const g = this.ctx!.createGain();
-    g.gain.value = value * (group === undefined ? 1 : (this.groups[group] ?? 1) * (this.userGroups[group] ?? 1));
+    g.gain.value = value * (group === undefined ? 1 : this.groupScale(group));
     return g;
+  }
+
+  /** A volume group's level: what the script set times what the player set. */
+  private groupScale(group: number): number {
+    return (this.groups[group] ?? 1) * (this.userGroups[group] ?? 1);
+  }
+
+  /** The spell beds in the air follow a volume changed while they play (a one-shot is over before
+   *  it matters; a Siphon Mana goes on for as long as the channel). */
+  private levelLoops(): void {
+    if (!this.ctx) return;
+    for (const [key, level] of this.loopGains) {
+      const spot = this.loopSpots.get(key);
+      if (!spot || spot.hushed) continue;
+      level.gain.cancelScheduledValues?.(this.ctx.currentTime);
+      level.gain.setValueAtTime(spot.gain * this.groupScale(VG_SPELLS), this.ctx.currentTime);
+    }
   }
 
   /** VolumeGroupSetVolume(vgroup, scale) — 0–1, per SOUND_VOLUMEGROUP_* index. */
@@ -2098,6 +2244,7 @@ export class SoundBoard {
     if (group < 0 || group >= VOLUME_GROUPS) return;
     this.groups[group] = Math.max(0, Math.min(1, scale));
     if (group === VG_MUSIC) this.applyMusicGain();
+    if (group === VG_SPELLS) this.levelLoops();
   }
 
   /** The player's Options → Sound volumes, as GAINS (0–1, already through the slider's
@@ -2111,6 +2258,7 @@ export class SoundBoard {
     this.userScript = Math.max(0, Math.min(1, script));
     if (this.scriptBus) this.scriptBus.gain.value = this.userScript;
     this.applyMusicGain();
+    this.levelLoops();
   }
 
   /** The mix the SCRIPT set (SetMusicVolume, VolumeGroupSetVolume), for a saved game. */
@@ -2122,12 +2270,14 @@ export class SoundBoard {
     this.musicVolume = mix.music;
     for (let g = 0; g < VOLUME_GROUPS; g++) this.groups[g] = mix.groups[g] ?? 1;
     this.applyMusicGain();
+    this.levelLoops();
   }
 
   /** VolumeGroupReset — back to full on every group. */
   resetVolumeGroups(): void {
     this.groups.fill(1);
     this.applyMusicGain();
+    this.levelLoops();
   }
 
   /** The match is over: silence everything it started.
@@ -2156,6 +2306,9 @@ export class SoundBoard {
     this.loopOwner.clear();
     this.loopQueue.clear();
     this.loopFile.clear();
+    this.loopSpots.clear();
+    this.loopGains.clear();
+    this.loopPanners.clear();
     // One-shots: `playing` holds every WAV in the air (the never-stack rule keeps it exact),
     // and each entry's kill() also unhooks it from `voices`/`channelVoices`. Copy first —
     // kill() calls release(), which edits the map we'd be iterating.

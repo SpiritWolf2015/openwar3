@@ -1,6 +1,6 @@
 import { ArmorType, type AttackType } from "../data/enums";
 import type { AbilityWrite } from "../data/abilities";
-import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
+import { isOffField, type SimSpellEffect, type SimUnit, type SimMine, type SimItem, type BuildJob, type SimBuff, type RallyPoint, type RallyLeg, type SimAbility, type HeldItem, type SimProjectile, type SimCorpse, type SimLightning, type CombatText, type FallenHero, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView, type HeldAbilityState, type ShopStock } from "../sim/world";
 
 /** The owner and team a Neutral Passive unit carries — RtsController's own pair, for the
  *  Mechanical Critter an enemy is sent as one (see `snapshotFor`). */
@@ -85,6 +85,8 @@ const NEUTRAL_PASSIVE_TEAM = -2;
 export interface SnapshotWorld {
   readonly units: ReadonlyMap<number, SimUnit>;
   readonly mines: ReadonlyMap<number, SimMine>;
+  /** SimWorld.goneMines. Optional: a hand-built test world has no script. */
+  readonly goneMines?: ReadonlySet<number>;
   /** `SimWorld.mineCrewFor` — the worker count a side reads off a mine. Optional because a
    *  hand-built test world has no workers to count; without it every mine floats nothing. */
   mineCrewFor?(mine: SimMine, side: (owner: number) => boolean): { count: number; cap: number } | null;
@@ -238,6 +240,8 @@ export interface StockSnapshot {
    *  though `regen` does not, because it is the client's business: it decides whether the
    *  button wears a stock badge at all. */
   unlimited: boolean;
+  /** Not on the shelf YET (ShopStock.pending): "Coming soon", and not "Out of stock". */
+  pending?: boolean;
 }
 
 export const encodeStockTime = (t: number): number => (Number.isFinite(t) ? t : -1);
@@ -264,6 +268,8 @@ export interface BuildingSnapshot {
   rallyY: number;
   rallyKind: string;
   rallyTargetId: number;
+  /** The flags shift-queued behind that one (RallyPoint.rallyNext): the owner's side only. */
+  rallyNext?: RallyLeg[];
   /** The shop shelf, for buildings this recipient may SHOP AT — a neutral shop, its own or
    *  an ally's (WC3 never shows an enemy shop's wares; you cannot even open its card, so an
    *  enemy Vault's shelf crossing the wire would be intel the game itself withholds). Null
@@ -454,7 +460,32 @@ export interface UnitSnapshot {
   summonLeft: number;
   summonMax: number;
   raisedBy: string;
-  timedLifeBuff: string; // not on the wire — see RenderUnit.timedLifeBuff
+  /** RenderUnit.timedLifeBuff. While it is set `summonLeft`/`summonMax` are its clock, on a unit
+   *  that is no summon too. For the eyes that may read clocks alone, like the summon's own. */
+  timedLifeBuff: string;
+  /** What its buffs have taken away (SimWorld.recomputeStats, which only the authority runs):
+   *  the command card and the pockets grey by them, and an order is refused by them. */
+  stunned: boolean;
+  silenced: boolean;
+  hexed: boolean;
+  disarmed: boolean;
+  /** …and what the same pass made of its body and its arms, which decide what may be aimed at it
+   *  and by what. An order the client refuses is never SENT, so a client that has these wrong
+   *  does not misdraw, it stops the player: a hero could not shoot a flyer with his orb, nor a
+   *  Grunt hit a netted Gryphon. `weaponsOn` is the enabled slots, bit for bit as `weapsOn`. */
+  webbed: boolean;
+  magicImmune: boolean;
+  weaponsOn: number;
+  /** Beyond every click (SimUnit.locust). Not a fact of its type: a script gives and takes it. */
+  locust: boolean;
+  /** Its classifications: its type's, until a script's `UnitAddType` says otherwise (Test of
+   *  Balance's creeps shed MECHANICAL and ANCIENT), so the client cannot look them up. */
+  mechanical: boolean;
+  isPeon: boolean;
+  sapper: boolean;
+  ancient: boolean;
+  /** …and the ones with no flag of their own (SimUnit.classOverrides). Absent = none changed. */
+  classOverrides?: Record<number, boolean>;
   isIllusion: boolean;
   illusionOf: number;
   mercenary: boolean; // SimUnit.mercenary — the client's command card asks it (unitMeets)
@@ -536,9 +567,51 @@ export interface FxSnapshot {
    *  eyes: a gold credit names the player it paid and reaches no other payload (see
    *  `CombatText.forPlayer`). */
   texts: CombatText[];
+  /** The noise of the fighting and the felling (`RtsController.takeNoises`). The three queues
+   *  behind it — hits, swings, chops — are filled by the sim's TICK, which a client never runs:
+   *  without a lane of their own every blow in a LAN game, and in a match whose rules run on their
+   *  own thread, landed in silence. */
+  noises: Noise[];
+  /** Trees an axe has just shaken (`drainTreeHits`) — the "stand hit" wobble. */
+  treeHits: Array<{ x: number; y: number }>;
+  /** Powerups just picked up (`drainPowerupPickups`): the glow on the taker and the chime. */
+  pickups: Array<{ unitId: number; art: string; soundLabel: string; x: number; y: number }>;
+  /** Mirror Image's missiles, flying out to where the images will stand (`drainMirrorMissiles`). */
+  mirrors: Array<{ art: string; sx: number; sy: number; tx: number; ty: number; flight: number; casterId: number }>;
 }
 
-export const EMPTY_FX: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+/** One noise of a fight, at the place it is heard from. The authority says WHAT sounded — it holds
+ *  both ends of a blow, and either may be dead or out of a listener's sight by the time it arrives
+ *  — and each machine decides how loud (its own camera) and whether (its own voices). */
+export type Noise = { x: number; y: number } & (
+  /** A swing: the attacker's own fire sound, an event of its MODEL (a rifle, a mortar). */
+  | { k: "swing"; id: number }
+  /** Weapon against armour, UnitCombatSounds' pair — an axe on a tree is one too ("Wood"). */
+  | { k: "hit"; weapon: string; armor: string }
+  /** A missile that landed, by its art. */
+  | { k: "missile"; art: string }
+);
+
+/** No events: what every buffer of them starts as, and goes back to once it is handed on. */
+export function emptyFx(): FxSnapshot {
+  return { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [], noises: [], treeHits: [], pickups: [], mirrors: [] };
+}
+
+/** Put `from`'s events behind `into`'s. A lane the sender's build did not have is no events. */
+export function addFx(into: FxSnapshot, from: Partial<FxSnapshot>): void {
+  for (const lane of Object.keys(into) as Array<keyof FxSnapshot>) {
+    const more = from[lane] as unknown[] | undefined;
+    if (more?.length) (into[lane] as unknown[]).push(...more);
+  }
+}
+
+/** Is there nothing in any lane? */
+export function fxIsEmpty(fx: FxSnapshot): boolean {
+  for (const lane of Object.keys(fx) as Array<keyof FxSnapshot>) if (fx[lane].length) return false;
+  return true;
+}
+
+export const EMPTY_FX: FxSnapshot = emptyFx();
 
 /** A corpse, whole — `SimCorpse` is already the client-safe subset (identity, pose, the
  *  decay clock, the raised latch a render corpse hides on). Crossing it as STATE is what
@@ -644,6 +717,9 @@ export interface WireDeath {
   y: number;
   /** It blew itself up (SimWorld.diedBySpell): "Death Spell", not "Death". */
   spell?: boolean;
+  /** No death at all but a building going down with its gold mine (SimWorld.takeMineCollapse):
+   *  its Death clip, with no cry and no corpse. */
+  collapse?: boolean;
 }
 
 export interface WorldSnapshot {
@@ -742,6 +818,14 @@ export interface WorldSnapshot {
    *  a silent retire cannot be un-retired; the client's handling is idempotent, so the
    *  repeat a due broadcast may carry is ignored. */
   deaths: WireDeath[];
+  /** Ground items that were consumed or destroyed where they lay (SimWorld.removeGroundItem's
+   *  `died`), so their Death clip plays. An item's absence alone reads as picked up or out of
+   *  sight. Filled by `MatchLink` on EVERY send, for the reason `deaths` is. */
+  itemDeaths?: WireDeath[];
+  /** The gold mines a script REMOVED this match (SimWorld.goneMines). An unlisted mine is one
+   *  that ran dry and collapses; one of these just goes. The whole list every time: it is empty
+   *  or a handful, and a player who reconnects has it with nothing to replay. */
+  goneMines?: number[];
   /** Trees this recipient has just SEEN come down (SimWorld.fellTree), by tree id — ids agree
    *  on every machine, from the .doo's order. Filled by `MatchLink` like `deaths`, but held back
    *  per recipient until their eyes are on the spot, because a forest thinning under the fog is
@@ -917,6 +1001,20 @@ export function rememberedUnit(u: SimUnit): UnitSnapshot {
     summonMax: 0,
     raisedBy: "",
     timedLifeBuff: "",
+    stunned: false,
+    silenced: false,
+    hexed: false,
+    disarmed: false,
+    webbed: false,
+    magicImmune: false,
+    // What it IS, not what has been done to it since: a remembered tower has its guns, and
+    // whether a Burrow's are manned stays in the fog.
+    weaponsOn: u.weapons.reduce((m, w) => (w.baseEnabled !== false ? m | (1 << w.slot) : m), 0),
+    locust: u.locust,
+    mechanical: u.mechanical,
+    isPeon: u.isPeon,
+    sapper: u.sapper,
+    ancient: u.ancient,
     isIllusion: false,
     illusionOf: 0,
     mercenary: false,
@@ -1007,7 +1105,9 @@ export function snapshotFor(
     const knowsIllusion = u.isIllusion && viewer.seesFor(u.owner);
     // A summon timer on an illusion IS a tell — an enemy must see an ordinary unit with no
     // expiry — so the whole summon triple is masked with it, not just the flag.
-    const showSummon = u.isSummon && (!u.isIllusion || knowsIllusion);
+    // …and a body Animate Dead raised goes with the summons: since 1.35.0 it is none to a dispel
+    // (spells.ts animateDeadSpell), and its clock, its label and its tint all ride this block.
+    const showSummon = (u.isSummon || !!u.raisedBy) && (!u.isIllusion || knowsIllusion);
     // How long a summon has LEFT is its own side's to know, and a watcher's. An enemy is still
     // told it IS a summon — a client's own targeting rules ask that (Control Magic, Dispel).
     // A timed alternate form's clock (a Militia's 40 seconds) goes by the same rule.
@@ -1119,6 +1219,7 @@ export function snapshotFor(
             rallyY: u.building.rallyY,
             rallyKind: u.building.rallyKind,
             rallyTargetId: u.building.rallyTargetId,
+            ...(u.building.rallyNext && viewer.seesFor(u.owner) ? { rallyNext: u.building.rallyNext } : {}),
             // The shelf crosses only for shops this recipient may shop at (see the field):
             // `seesFor` is the ally gate — the same one Aall "Shop Sharing" draws in game.
             stock: u.building.stock && (u.neutralPassive || viewer.seesFor(u.owner)) ? stockSnapshot(u.building.stock) : null,
@@ -1135,10 +1236,23 @@ export function snapshotFor(
       garrisonCap: u.garrisonCap,
 
       isSummon: showSummon,
-      summonLeft: showSummon && readsClock ? u.summonLeft : 0,
-      summonMax: showSummon && readsClock ? u.summonMax : 0,
+      summonLeft: (showSummon || u.timedLifeBuff) && readsClock ? u.summonLeft : 0,
+      summonMax: (showSummon || u.timedLifeBuff) && readsClock ? u.summonMax : 0,
       raisedBy: showSummon ? u.raisedBy : "",
-      timedLifeBuff: "", // never sent — see RenderUnit.timedLifeBuff
+      timedLifeBuff: readsClock ? u.timedLifeBuff : "",
+      stunned: u.stunned,
+      silenced: u.silenced,
+      hexed: u.hexed,
+      disarmed: u.disarmed,
+      webbed: u.webbed,
+      magicImmune: u.magicImmune,
+      weaponsOn: u.weapons.reduce((m, w) => (w.enabled ? m | (1 << w.slot) : m), 0),
+      locust: u.locust,
+      mechanical: u.mechanical,
+      isPeon: u.isPeon,
+      sapper: u.sapper,
+      ancient: u.ancient,
+      ...(u.classOverrides ? { classOverrides: { ...u.classOverrides } } : {}),
       isIllusion: knowsIllusion,
       illusionOf: knowsIllusion ? u.illusionOf : 0,
       mercenary: u.mercenary,
@@ -1228,10 +1342,10 @@ export function snapshotFor(
     if (f.owner !== recipient) continue;
     fallen.push({ id: f.id, typeId: f.typeId, properName: f.properName, level: f.level, revivingAt: f.revivingAt, bodyLeft: f.bodyLeft });
   }
-  return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, items, projectiles, corpses, fx: { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] }, deaths: [], commands };
+  return { recipient, time, timeOfDay: world.timeOfDay, dawnDusk: world.dawnDusk, eclipse: world.eclipse, stash: { gold: stash.gold, lumber: stash.lumber }, research, fallen, creepCamps, units, mines, ...(world.goneMines?.size ? { goneMines: [...world.goneMines] } : {}), items, projectiles, corpses, fx: emptyFx(), deaths: [], commands };
 }
 
 /** A shelf as it crosses the wire (see StockSnapshot). */
-function stockSnapshot(stock: Map<string, ShopStock>): StockSnapshot[] {
-  return [...stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited }));
+export function stockSnapshot(stock: Map<string, ShopStock>): StockSnapshot[] {
+  return [...stock].map(([id, st]) => ({ id, count: st.count, max: st.max, timer: encodeStockTime(st.timer), period: encodeStockTime(st.period), kind: st.kind, unlimited: !!st.unlimited, ...(st.pending ? { pending: true } : {}) }));
 }

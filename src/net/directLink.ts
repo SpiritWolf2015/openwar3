@@ -160,7 +160,13 @@ export class DirectChannel implements MatchChannel {
     // The connection news a dropped player turns on ("Waiting for players..."), passed straight
     // through: it is the RELAY's word on who is connected to it, which a direct lane neither
     // knows nor changes.
-    inner.onPeerDrop = (peer, holdMs) => this.onPeerDrop(peer, holdMs);
+    // One thing is ours to do about it: a peer that is dialling back in may be doing so because the
+    // lane itself went dead without a word (`hostSilent`), and what is sent on that is lost. The
+    // relay carries it until they offer a new one.
+    inner.onPeerDrop = (peer, holdMs) => {
+      this.drop(peer);
+      this.onPeerDrop(peer, holdMs);
+    };
     inner.onLinkLost = () => this.onLinkLost();
     inner.onRejoined = () => this.onRejoined();
     inner.onDisconnected = () => {
@@ -197,28 +203,39 @@ export class DirectChannel implements MatchChannel {
    * (`bufferedAmount` back to 0), for at most `DRAIN_MS`, and then stay up `CLOSE_GRACE_MS`
    * longer — an empty buffer means the bytes LEFT, not that they arrived, and a lost packet is
    * resent by the connection being closed — and the relay goes with them.
+   *
+   * The relay's `leave` is therefore the LAST thing said, and the promise settles once it has been:
+   * a window that shuts before then leaves the room to find a dead connection instead of a player
+   * who left (main.ts `onShellClosing`). `drainMs` is for that caller, whose own time is short.
    */
-  close(): void {
+  close(drainMs = DRAIN_MS): Promise<void> {
     const open = [...this.links.values()].filter((l) => l.dc?.readyState === "open");
     if (this.closed || !open.length) {
       this.shutDown();
-      this.inner.close?.();
-      return;
+      return Promise.resolve(this.inner.close?.());
     }
     this.closed = true; // no new offers or retries while it drains
-    const until = Date.now() + DRAIN_MS;
+    const until = Date.now() + drainMs;
     const draining = (): boolean => open.some((l) => l.dc?.readyState === "open" && l.dc.bufferedAmount > 0);
-    const poll = (): void => {
-      if (draining() && Date.now() < until) {
-        setTimeout(poll, 50);
-        return;
-      }
-      setTimeout(() => {
-        this.shutDown();
-        this.inner.close?.();
-      }, CLOSE_GRACE_MS);
-    };
-    poll();
+    return new Promise((resolve) => {
+      const poll = (): void => {
+        if (draining() && Date.now() < until) {
+          setTimeout(poll, 50);
+          return;
+        }
+        setTimeout(() => {
+          this.shutDown();
+          resolve(this.inner.close?.());
+        }, CLOSE_GRACE_MS);
+      };
+      poll();
+    });
+  }
+
+  hostSilent(): void {
+    const link = this.links.get(this.setup.hostPeer);
+    if (link) this.fail(link);
+    this.inner.hostSilent?.();
   }
 
   dropPeer(peer: number): void {

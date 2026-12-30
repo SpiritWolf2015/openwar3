@@ -23,7 +23,7 @@ and go **back** in time — which the original never could.
 
 A Warcraft III replay stores no video. It stores how the match was set up and every input the
 players gave it, and watching it is re-simulating the match. Ours is the same, and the engine was
-built for it (docs/multiplayer.md Phase A): the sim advances in whole 1/60 s steps (`simTick`),
+built for it (docs/multiplayer.md Phase A): the sim advances in whole steps, 20 a second (`simTick`, `src/game/simRate.ts`),
 every roll comes off one seeded stream, ids come from the map rather than from load order, and
 every action any seat takes passes through ONE door, `Authority.execute`.
 
@@ -142,7 +142,10 @@ the host's copy is the match's.
 The replay is POSTed to `https://openwar3-replays-production.up.railway.app/replays` — the
 `openwar3-replays` service in the same Railway project as the three relays, deployed from
 `/replays-server` (its own watch path, so a change to it never redeploys a relay and drops a
-lobby). It files the replay in that project's private bucket `replays` (Amsterdam) as
+lobby). It goes live with a RELEASE and not with a push to `main`: Railway follows the branch
+`replays-release`, which only `.github/workflows/servers-release.yml` moves, to the folder as it
+stands at the published tag. Never push to that branch by hand; to deploy or go back to a given
+release, `gh workflow run servers-release.yml -f tag=vX.Y.Z -f service=replays`. It files the replay in that project's private bucket `replays` (Amsterdam) as
 `replays/<day it arrived>/<install id>_<version>_<random>.o3r`, reaching it over the S3 API with
 the bucket's own variables referenced onto the service. The door is anonymous (there is no
 account to sign), so it checks the FILE instead: the `OW3R` magic, a format number that matches
@@ -189,7 +192,7 @@ how both directions are tested without it.
 
 A replay is exact without it, but reading a thousand matches by re-simulating each to find out
 where the army was is the slow way round, and a much later OpenWar3 may not re-simulate an old
-replay exactly. So once a game second (`STATE_EVERY`, ours) the recorder also writes what the
+replay exactly. So once a game second (`STATE_SECONDS`, ours) the recorder also writes what the
 match LOOKED like (`StateTracker`): per unit `[id, type, owner, x, y, facing°, hp, mana, order,
 target, hero level, seenBy, items]`, per player `[gold, lumber, food used, {upgrade: level}]`,
 every death `[victim, type, owner, x, y, killer, killer type, killer owner]` and each Computer+
@@ -222,7 +225,7 @@ that quits mid-match gets none. Only the host's copy is offered to the uploader.
 
 Getting it there found a bug in the direct links: `RTCPeerConnection.close()` throws away what
 its data channels still have queued, so the last messages before a hang-up were lost whenever the
-lane was direct. `DirectLinks.close` now waits for the lanes to drain (`DRAIN_MS`, then
+lane was direct. `DirectChannel.close` now waits for the lanes to drain (`DRAIN_MS`, then
 `CLOSE_GRACE_MS`) before it tears them down.
 
 Verified live with two headless clients on Echo Isles: three decided matches out of three handed
@@ -410,8 +413,19 @@ under `Autosaved/`, Save Replay keeps a copy under a name, the collection's Keep
 (" (2)", " (3)"…), and nothing is swept. It used to record nothing at all — View Replay was an
 empty list and the score screen had no Save Replay button.
 
+## The rate it was recorded at
+
+A match runs its rules 20 times a second and a replay is played at the rate it was RECORDED at: the
+header's `simHz`. A file without the field was made when every match ran at 60, and is played at 60
+— its commands are stamped with step numbers, and step 3 000 is another moment at another rate.
+Everything counted in steps is therefore derived from the replay's own rate, never from the
+build's: a state check each `CHECK_SECONDS` (10), a developer's state each `STATE_SECONDS`, a
+keyframe each `KEYFRAME_SECONDS` (30), the panel's clock and its seek. The replay service reads
+`simHz` for a file's length too. Verified live on Echo Isles, two Insane computers, 8:20 at 20 Hz:
+all 50 state checks pass, and seeks to 35 %, 80 % and 10 % land on the same match.
+
 ## Not on a phone
 
-A single-player match in the Android app is not recorded: its sim runs at 20 Hz with each step sliced
+A single-player match in the Android app is not recorded: each step of its sim is sliced
 over several frames, and an input landing between two slices has no place in a step that a playback
 could put it back at ([`android.md`](android.md), "Performance on a phone").

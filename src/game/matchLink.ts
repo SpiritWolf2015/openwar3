@@ -1,11 +1,11 @@
 import type { ScoreTable } from "./scoreTable";
-import { snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WorldSnapshot } from "./snapshot";
+import { addFx, emptyFx, snapshotFor, type FxSnapshot, type SnapshotViewer, type SnapshotWorld, type UnitSnapshot, type WatchedPlayer, type WireDeath, type WorldSnapshot } from "./snapshot";
 import { decodeSnapshot, encodeSnapshot, type WireSnapshot } from "./snapshotWire";
 import { withDirectLinks } from "../net/directLink";
 import { divergence, describeDivergence, type Divergence } from "./divergence";
 import { commandMessage, isCommandMessage, type CommandMessage } from "../net/commandLink";
 import type { Command } from "./commands";
-import type { WireNotices, AttackReveal, DeathReveal, SpellFieldView, TeleportView } from "../sim/world";
+import { emptyNotices, type WireNotices, type AttackReveal, type DeathReveal, type SpellFieldView, type TeleportView } from "../sim/world";
 import type { ChatLine, ChatTarget } from "./chat";
 import { isMapFrameMessage, isMapScreenMessage, isMapScreenRequest, type MapFrameMessage, type MapScreenMessage, type MapScreenRequest } from "./mapScreen";
 
@@ -77,6 +77,8 @@ export interface MatchChannel {
   onPeerDrop?: (peer: number, holdMs?: number) => void;
   /** HOST: let a dropped peer's held seat go now — the countdown ran out. */
   dropPeer?(peer: number): void;
+  /** CLIENT: the host has gone quiet on a wire that looks open — dial it again and find out. */
+  hostSilent?(): void;
   /** OUR connection dropped; we are dialling back. */
   onLinkLost?: () => void;
   /** …and we got back into our seat. */
@@ -91,8 +93,11 @@ export interface MatchChannel {
    * assembled: the LAN screen is disposed the moment `startGame` runs, and a screen tearing
    * down its own socket used to take the game's wire with it (item F4). `LanLobby.close()`
    * matches this member already, so the hand-off still costs an assignment and no new API.
+   *
+   * A channel with something still to deliver says goodbye only after it (`DirectChannel.close`),
+   * and the promise is for whoever must not go before that; `drainMs` caps the delivering.
    */
-  close?(): void;
+  close?(drainMs?: number): void | Promise<void>;
 }
 
 /**
@@ -115,6 +120,8 @@ export interface MatchChannel {
 export interface DialogMessage {
   k: "dlg";
   message: string;
+  /** The script took its dialog down again (a vote whose time ran out), and nothing is put up. */
+  gone?: boolean;
   /** `hotkey` is the button's DialogAddButton key (GetLocalizedHotkey's char code), so the
    *  recipient's buttons answer the keyboard the way the authority's own would. */
   buttons: { text: string; quit: boolean; hotkey?: number; score?: boolean }[];
@@ -178,6 +185,15 @@ export function isWireSnapshotMessage(data: unknown): data is WireSnapshotMessag
 export interface RefusalMessage {
   k: "ref";
   key: string;
+}
+
+/** Most events a buffer keeps per lane, the oldest going first: a spell-storm during a long stall
+ *  must not grow it without bound. (A lightning STOP is never dropped: the bolt would hang.) */
+const FX_LANE_CAP = 512;
+function capFx(fx: FxSnapshot): void {
+  for (const lane of ["effects", "noises", "treeHits", "pickups", "mirrors"] as const) {
+    if (fx[lane].length > FX_LANE_CAP) fx[lane].splice(0, fx[lane].length - FX_LANE_CAP);
+  }
 }
 
 export function isRefusalMessage(data: unknown): data is RefusalMessage {
@@ -452,6 +468,8 @@ function fromBase64(text: string): Uint8Array {
 export interface PingMessage {
   k: "ping";
   at: number;
+  /** This sender's probe runs on through a pause, so its silence is news (`MatchLink.hostBeats`). */
+  beat?: boolean;
 }
 export interface PongMessage {
   k: "pong";
@@ -500,6 +518,9 @@ export interface HostSources {
    *  on EVERY send (see `WorldSnapshot.deaths` for why); the client's handling is idempotent
    *  so the repeat a later due broadcast may carry is ignored. */
   drainDeaths?(): WireDeath[];
+  /** Ground items consumed or destroyed since the last ask (`WorldSnapshot.itemDeaths`), sent as
+   *  `drainDeaths` is. Optional for the stub reason. */
+  drainItemDeaths?(): WireDeath[];
   /** Trees felled since the last ask (`SimWorld.drainFelledForWire`), for the felled-tree lane
    *  (`WorldSnapshot.felledTrees`). Optional for the stub reason. */
   drainFelledTrees?(): WireDeath[];
@@ -565,6 +586,22 @@ export interface MatchLinkSetup {
    *  model is authoritative-host, not lockstep: only the host applies a command, and every
    *  other client learns the result from its snapshot, not from the command itself. */
   hostPeer: number;
+  /** The match is played ALONE, its rules on a thread of this same machine
+   *  (docs/rules-thread.md): on the page, the way to ask that thread for something; on the
+   *  thread, the way to tell the page. Absent on a match with other people in it. */
+  rules?: RulesPort | RulesHere;
+}
+
+/** The page's way to its own rules thread (src/rules/rulesThread.ts), beside the match's wire. */
+export interface RulesPort {
+  ask<T>(what: string, ...args: unknown[]): Promise<T>;
+  /** Set by the scene: what the thread has to tell the page (`MapViewerScene.rulesTold`). */
+  onTold: (what: string, args: unknown[]) => void;
+}
+
+/** The rules thread's own end of it. */
+export interface RulesHere {
+  tell(what: string, ...args: unknown[]): void;
 }
 
 /**
@@ -683,7 +720,19 @@ export class MatchLink {
   private readonly rtts = new Map<number, number>();
   private pingAccum = PING_EVERY; // the first probe goes out on the first tick
 
-  /** Send the periodic probe. Called every sim step on host and client alike — a link is
+  /** CLIENT: how many messages the host has sent — and whether it is one whose probe never stops, so
+   *  that silence MEANS something (`PingMessage.beat`; an older host's stops with the world). */
+  hostWords = 0;
+  hostBeats = false;
+
+  /** CLIENT: the host has gone quiet (MapViewerScene.watchHost). False if the wire cannot be dialled. */
+  hostSilent(): boolean {
+    this.channel.hostSilent?.();
+    return this.channel.hostSilent !== undefined;
+  }
+
+  /** Send the periodic probe. Called every FRAME on host and client alike, in real seconds, and
+   *  through a pause too: it is also how a client knows the host is still there. A link is
    *  measured from both ends, since both are waiting on it. A CLIENT probes the host alone: every
    *  order it gives and every payload it draws travels that one link, and a link to another
    *  client stays on the relay (src/net/directLink.ts), where its round trip says nothing about
@@ -693,7 +742,7 @@ export class MatchLink {
     if (this.pingAccum < PING_EVERY) return;
     this.pingAccum = 0;
     const host = this.seats.find((s) => s.id === this.localPlayer)?.peer === this.hostPeer;
-    this.channel.send({ k: "ping", at: nowMs() } satisfies PingMessage, host ? undefined : this.hostPeer);
+    this.channel.send({ k: "ping", at: nowMs(), beat: true } satisfies PingMessage, host ? undefined : this.hostPeer);
   }
 
   /** The slowest link this machine is on, in ms, or null before the first echo has come home. */
@@ -706,6 +755,13 @@ export class MatchLink {
   /** Host side: tell a peer its command was refused, and with which `[Errors]` voice. */
   sendRefusal(peer: number, key: string): void {
     this.channel.send({ k: "ref", key } satisfies RefusalMessage, peer);
+  }
+
+  /** …and a refusal the sim only came to later, told to the PLAYER whose order it was (a Zeppelin
+   *  that found only water, a queued unit there is no food for). */
+  refusePlayer(player: number, key: string): void {
+    const peer = player === this.localPlayer ? undefined : this.peerFor(player);
+    if (peer !== undefined) this.sendRefusal(peer, key);
   }
 
   /**
@@ -770,6 +826,10 @@ export class MatchLink {
       // another client a forged world, raise a forged dialog or freeze it with a forged pause.
       // `suspend` and `replaypart` were already gated this way; this is the same rule for all.
       const fromHost = from === this.hostPeer;
+      if (fromHost) {
+        this.hostWords++;
+        if (isPingMessage(data) && data.beat) this.hostBeats = true;
+      }
       if (isWireSnapshotMessage(data)) { if (fromHost) this.receive(decodeSnapshot(data.snap)); }
       else if (isSnapshotMessage(data)) { if (fromHost) this.receive(data.snap); }
       else if (isCommandMessage(data)) {
@@ -867,6 +927,9 @@ export class MatchLink {
    * about a rejoin too, but it is bounded by the room size and nothing reads it.
    */
   private readonly owed = new Set<number>();
+  /** The rules thread, mid-way through several steps of one frame: the next step's payload will
+   *  replace this one's before the page can look, so only the last one is built. */
+  hold = false;
 
   /**
    * Client side: send one of the local player's commands to the host's authoritative sim.
@@ -1035,22 +1098,20 @@ export class MatchLink {
     // spell-storm during a long between-sends stall cannot grow the buffer without bound.
     const fx = sources.drainFx?.();
     if (fx) {
-      this.fxBuf.effects.push(...fx.effects);
-      this.fxBuf.splats.push(...fx.splats);
-      this.fxBuf.lightnings.push(...fx.lightnings);
-      this.fxBuf.lightningStops.push(...fx.lightningStops);
-      this.fxBuf.castStarts.push(...fx.castStarts);
-      this.fxBuf.castFires.push(...fx.castFires);
-      this.fxBuf.texts.push(...fx.texts);
-      if (this.fxBuf.effects.length > 512) this.fxBuf.effects.splice(0, this.fxBuf.effects.length - 512);
+      addFx(this.fxBuf, fx);
+      capFx(this.fxBuf);
     }
     const deaths = sources.drainDeaths?.();
     if (deaths?.length) this.deathBuf.push(...deaths);
+    const itemDeaths = sources.drainItemDeaths?.();
+    if (itemDeaths?.length) this.itemDeathBuf.push(...itemDeaths);
     const notices = sources.drainNotices?.();
     if (notices) {
       this.noticeBuf.alerts.push(...notices.alerts);
       this.noticeBuf.built.push(...notices.built);
       this.noticeBuf.researched.push(...notices.researched);
+      this.noticeBuf.upgraded.push(...notices.upgraded);
+      this.noticeBuf.trained.push(...notices.trained);
       this.noticeBuf.levelUps.push(...notices.levelUps);
       this.noticeBuf.possessed.push(...notices.possessed);
     }
@@ -1063,8 +1124,9 @@ export class MatchLink {
       }
     }
     this.accum += dt;
-    // A hair of slack: three sim steps of 1/60 sum to 0.049999…, a whisker short of 1/20 in
-    // floating point, and without it the cadence silently slips to every FOURTH step — 15 Hz.
+    // The host steps at this very rate (game/simRate.ts), so every step is due. The hair of slack
+    // is for steps whose floating-point sum falls a whisker short of the interval.
+    if (this.hold) return 0;
     const due = this.accum >= SNAPSHOT_INTERVAL - 1e-6;
     if (due) this.accum = 0;
     if (!due && this.owed.size === 0) return 0;
@@ -1105,24 +1167,33 @@ export class MatchLink {
           // never enters anyone else's payload (CombatText.forPlayer). A crit and a deny are
           // public and carry -1.
           texts: this.fxBuf.texts.filter((e) => (e.forPlayer < 0 || e.forPlayer === player) && !viewer.fogBlocksAt(e)),
+          noises: this.fxBuf.noises.filter((e) => !viewer.fogBlocksAt(e)),
+          treeHits: this.fxBuf.treeHits.filter((e) => !viewer.fogBlocksAt(e)),
+          pickups: this.fxBuf.pickups.filter((e) => !viewer.fogBlocksAt(e)),
+          mirrors: this.fxBuf.mirrors.filter((e) => !viewer.fogBlocksAt({ x: e.sx, y: e.sy })),
         };
         // Whose news each notice is (WorldSnapshot.notices): an alert is its owner's and their
         // allies' — no fog test, since being told your ally's base is under attack is the point
         // — and a completion is only ever the owner's.
         const b = this.noticeBuf;
-        if (b.alerts.length || b.built.length || b.researched.length || b.levelUps.length || b.possessed.length) {
+        if (Object.values(b).some((lane) => lane.length)) {
           const alerts = b.alerts.filter((a) => a.player === player || (sources.coAllied?.(a.player, player) ?? false));
           const built = b.built.filter((c) => c.owner === player);
           const researched = b.researched.filter((c) => c.owner === player);
+          const upgraded = b.upgraded.filter((c) => c.owner === player);
+          const trained = b.trained.filter((c) => c.owner === player);
           const levelUps = b.levelUps.filter((l) => !viewer.fogBlocksAt(l));
           const possessed = b.possessed.filter((c) => c.player === player);
-          if (alerts.length || built.length || researched.length || levelUps.length || possessed.length) snap.notices = { alerts, built, researched, levelUps, possessed };
+          const mine: WireNotices = { alerts, built, researched, upgraded, trained, levelUps, possessed };
+          if (Object.values(mine).some((lane) => lane.length)) snap.notices = mine;
         }
       }
       // Deaths ride EVERY send — the record's absence does too, and the death must never
       // arrive after the silent retire it exists to prevent. Idempotent on the client, so
       // the repeat between an expedited send and the due broadcast costs nothing.
       snap.deaths = this.deathBuf.filter((d) => !viewer.fogBlocksAt(d));
+      const itemDeaths = this.itemDeathBuf.filter((d) => !viewer.fogBlocksAt(d));
+      if (itemDeaths.length) snap.itemDeaths = itemDeaths;
       const reveals = sources.revealsFor?.(player);
       if (reveals && (reveals.attack.length || reveals.death.length)) snap.reveals = reveals;
       const live = sources.liveViewsFor?.(player);
@@ -1152,9 +1223,10 @@ export class MatchLink {
       this.emitted++;
     }
     if (due) {
-      this.fxBuf = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+      this.fxBuf = emptyFx();
       this.deathBuf = [];
-      this.noticeBuf = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+      this.itemDeathBuf = [];
+      this.noticeBuf = emptyNotices();
     }
     // Cleared whether or not a seat was found for them: an unseated peer is a routing bug to
     // notice elsewhere, not a debt to keep re-paying every tick for the rest of the match.
@@ -1162,9 +1234,10 @@ export class MatchLink {
     return sent;
   }
 
-  private fxBuf: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+  private fxBuf: FxSnapshot = emptyFx();
   private deathBuf: WireDeath[] = [];
-  private noticeBuf: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+  private itemDeathBuf: WireDeath[] = [];
+  private noticeBuf: WireNotices = emptyNotices();
   /** Every tree felled this match, and per PEER the ones it has not yet been told of
    *  (WorldSnapshot.felledTrees). A returning peer starts again from the whole log
    *  (`onPeerRejoin`) — a repeat is a no-op on a client, a miss is a tree that stands for ever. */
@@ -1208,19 +1281,13 @@ export class MatchLink {
     // STATE needs no such care: the newest payload is the whole of it.
     const fx = snap.fx;
     if (fx) {
-      this.pendingFx.effects.push(...fx.effects);
-      this.pendingFx.splats.push(...fx.splats);
-      this.pendingFx.lightnings.push(...(fx.lightnings ?? []));
-      this.pendingFx.lightningStops.push(...(fx.lightningStops ?? []));
-      this.pendingFx.castStarts.push(...fx.castStarts);
-      this.pendingFx.castFires.push(...fx.castFires);
-      this.pendingFx.texts.push(...(fx.texts ?? []));
-      // Same cap as the host's send buffer: a wedged consumer must not grow this forever.
-      if (this.pendingFx.effects.length > 512) this.pendingFx.effects.splice(0, this.pendingFx.effects.length - 512);
+      addFx(this.pendingFx, fx);
+      capFx(this.pendingFx); // a wedged consumer must not grow this forever
     }
     // A Map, because a death may legitimately ride twice (an off-cadence expedited send
     // plus the due broadcast that follows) and the collapse must play once.
     for (const d of snap.deaths ?? []) this.pendingDeaths.set(d.id, d);
+    for (const d of snap.itemDeaths ?? []) this.pendingItemDeaths.add(d.id);
     // Felled trees are events too, and a superseded payload's must still land.
     for (const id of snap.felledTrees ?? []) this.pendingFelled.add(id);
     const n = snap.notices;
@@ -1228,17 +1295,19 @@ export class MatchLink {
       this.pendingNotices.alerts.push(...(n.alerts ?? []));
       this.pendingNotices.built.push(...(n.built ?? []));
       this.pendingNotices.researched.push(...(n.researched ?? []));
+      this.pendingNotices.upgraded.push(...(n.upgraded ?? []));
+      this.pendingNotices.trained.push(...(n.trained ?? []));
       this.pendingNotices.levelUps.push(...(n.levelUps ?? []));
       this.pendingNotices.possessed.push(...(n.possessed ?? []));
     }
   }
 
-  private pendingNotices: WireNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+  private pendingNotices: WireNotices = emptyNotices();
 
   /** Client side: every notice received since the last take, across all payloads. */
   takeNotices(): WireNotices {
     const out = this.pendingNotices;
-    this.pendingNotices = { alerts: [], built: [], researched: [], levelUps: [], possessed: [] };
+    this.pendingNotices = emptyNotices();
     return out;
   }
 
@@ -1252,14 +1321,22 @@ export class MatchLink {
     return out;
   }
 
-  private pendingFx: FxSnapshot = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+  private pendingFx: FxSnapshot = emptyFx();
   private readonly pendingDeaths = new Map<number, WireDeath>();
 
   /** Client side: every fx event received since the last take, across ALL payloads —
    *  the applier consumes this alongside applying `latest()`. */
   takeFx(): FxSnapshot {
     const out = this.pendingFx;
-    this.pendingFx = { effects: [], splats: [], lightnings: [], lightningStops: [], castStarts: [], castFires: [], texts: [] };
+    this.pendingFx = emptyFx();
+    return out;
+  }
+
+  private pendingItemDeaths = new Set<number>();
+  /** Client side: every ground item that died since the last take, by id. */
+  takeItemDeaths(): ReadonlySet<number> {
+    const out = this.pendingItemDeaths;
+    if (out.size) this.pendingItemDeaths = new Set();
     return out;
   }
 
@@ -1345,7 +1422,7 @@ export class MatchLink {
    * nobody is playing, and the room frees up instead of lingering until somebody clicks away.
    */
   endMatch(): void {
-    this.channel.close?.();
+    void this.channel.close?.();
   }
 
   /** The last comparison's findings, already formatted. For a console line or an overlay. */

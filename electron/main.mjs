@@ -16,6 +16,7 @@
 //     a plain browser. That falls out for free and is worth keeping.
 
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell } from "electron";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { basename, dirname, join } from "node:path";
 import { existsSync, rmSync } from "node:fs";
@@ -33,7 +34,9 @@ import { createReplayStore } from "./replayStore.mjs";
 import { createSaveStore } from "./saveStore.mjs";
 import { createMapDataStore } from "./mapDataStore.mjs";
 import { arrangeDataDir } from "./dataDir.mjs";
+import { holdClose } from "./windowClose.mjs";
 import { takeOver } from "./singleInstance.mjs";
+import { X11_ARG, wantsX11 } from "./linuxDisplay.mjs";
 import { SHELL_CONTRACT, createSandbox, downloadBundle, fetchBundleManifest, removeSandbox, sweepSandboxes, withMapPath } from "./replayBundles.mjs";
 import { readMapSite } from "./mapSites.mjs";
 import { wireMapSiteViews } from "./mapSitesView.mjs";
@@ -44,6 +47,28 @@ const here = dirname(fileURLToPath(import.meta.url));
  *  own files in `Chromium/` under it (electron/dataDir.mjs). Arranged before ANYTHING asks for a
  *  path, because the engine's half only moves before `ready`. */
 const DATA_DIR = arrangeDataDir(app, { warn: (msg) => console.warn(`[data] ${msg}`) });
+// The shell's own settings are in it, and several are read before `ready` (vsync, the renderer).
+useSettingsDir(DATA_DIR);
+
+/**
+ * Start the app again with `args`; the caller then ends this process. False if it could not be.
+ *
+ * An AppImage is started by hand, as the file the player launched (`APPIMAGE`, set by its runtime).
+ * `app.relaunch` cannot do it: it leaves a helper waiting for this process to end, and that helper
+ * runs from the AppImage's own mount, which goes away with this process, so nothing ever started
+ * (checked on a built AppImage, Electron 44). The new copy is up before this one is gone, as the
+ * updater's is, and `takeOver` waits for that.
+ */
+function relaunchWith(args) {
+  if (!process.env.APPIMAGE) {
+    app.relaunch({ args });
+    return true;
+  }
+  const next = spawn(process.env.APPIMAGE, args, { detached: true, stdio: "inherit" });
+  next.on("error", (err) => console.warn(`[OpenWar3] could not start again: ${err.message}`));
+  next.unref();
+  return next.pid !== undefined;
+}
 
 /** The HEADLESS TEST TOOL (docs/headless-tests.md, tools/headless-test-tool/): `--test-lab` opens
  *  its window, `--headless-batch <batch.json>` runs a batch with no window at all. Either way this
@@ -60,6 +85,15 @@ if (TOOL_MODE) {
     app.exit(2);
   }
   app.setPath("userData", join(DATA_DIR, "headless-tests", "Chromium"));
+} else if (
+  wantsX11({ ozone: app.commandLine.getSwitchValue("ozone-platform"), saved: readSettings() }) &&
+  relaunchWith([...process.argv.slice(1), X11_ARG])
+) {
+  // A Wayland session plays through X11 (electron/linuxDisplay.mjs). Asked before `takeOver`, so
+  // the copy already open is closed once, by the launch that is going to be the game. If it could
+  // not be started again, this launch goes on as it is.
+  console.log("[OpenWar3] Wayland session: starting again on X11, where the screen's edges scroll");
+  app.exit(0); // nothing below runs: before `ready` this ends the process on the spot
 } else if (!takeOver(app)) {
   // The game itself runs ONE copy: a launch closes the one already open (electron/singleInstance.mjs).
   dialog.showErrorBox("OpenWar3 is already running", "The copy that is already open did not close. Close it, then start OpenWar3 again.");
@@ -126,7 +160,6 @@ app.commandLine.appendSwitch("js-flags", `--max-old-space-size=${HEAP_MIB}`);
 // is kept HERE, in the shell's own settings file, rather than only in the page's localStorage:
 // this has to be read before there is a page at all. A change is applied by relaunching the app,
 // which the Options screen offers the moment it is saved (`ow3:relaunch` below).
-// The data folder is known before `ready`, so the store is pointed at it now.
 //
 // OFF means Chromium's own frame-rate limit goes with it. A vsynced page shows each frame at the
 // display's next refresh, and everything the page draws to follow the mouse sits that much behind
@@ -134,7 +167,6 @@ app.commandLine.appendSwitch("js-flags", `--max-old-space-size=${HEAP_MIB}`);
 // WebGL page on the dev box), so the page caps itself at MAX_FPS instead — Chromium has no switch
 // for "uncapped, but no faster than N" (src/render/frameCap.ts). The price is tearing, which is
 // the usual price of vsync off. OURS, not the game's: 1.30.4 has no frame-rate or vsync setting.
-useSettingsDir(DATA_DIR);
 const VSYNC = readSettings().vsync !== false;
 
 // THE MATCH LOGS (src/game/matchLog.ts, docs/match-log.md): every match the player plays writes a
@@ -321,6 +353,7 @@ async function watchInVersion(mainWin, request) {
       show: false,
       webPreferences: {
         partition,
+        spellcheck: false,
         preload: join(here, "replayPreload.cjs"),
         nodeIntegration: false,
         contextIsolation: true,
@@ -383,7 +416,7 @@ function openLocalReplay(pageUrl, bytes, parent) {
     title: "OpenWar3 — Replay",
     ...(existsSync(WINDOW_ICON) ? { icon: WINDOW_ICON } : {}),
     show: false,
-    webPreferences: { partition, preload: join(here, "replayPreload.cjs"), nodeIntegration: false, contextIsolation: true },
+    webPreferences: { partition, spellcheck: false, preload: join(here, "replayPreload.cjs"), nodeIntegration: false, contextIsolation: true },
   });
   win.setMenu(null);
   const id = win.webContents.id;
@@ -474,6 +507,9 @@ function createWindow(url) {
       // general "read this file", which would make the protocol handler's path checks pointless.
       nodeIntegration: false,
       contextIsolation: true,
+      // No red underline under a game's name or a chat line. index.html says the same for every
+      // platform; here the checker is not started at all, and fetches no dictionary.
+      spellcheck: false,
     },
   });
   win.once("ready-to-show", () => win.show());
@@ -511,30 +547,9 @@ function createWindow(url) {
     event.preventDefault();
     if (externalOk(target)) void shell.openExternal(target);
   });
-  // Closing the window (Alt+F4, the title bar's X, Exit Program) is a CHOSEN departure, and a
-  // player in a LAN game has to say so before the socket goes: a bare close reads to the relay
-  // as a DROP, and the room stops behind "Waiting for players..." for somebody who is not coming
-  // back (docs/multiplayer.md "A player who drops"). So the close is held while the page sends
-  // its `leave` (`ow3native.onClosing`), and goes through on its answer — or after
-  // `CLOSE_GRACE_MS` regardless, so a page that is hung or never asked to listen cannot keep
-  // the window open.
-  let closeAsked = false;
-  win.on("close", (event) => {
-    if (closeAsked) return;
-    closeAsked = true;
-    event.preventDefault();
-    const close = () => {
-      ipcMain.off("ow3:close-ready", ready);
-      clearTimeout(timer);
-      if (!win.isDestroyed()) win.close();
-    };
-    const ready = (ev) => {
-      if (ev.sender === win.webContents) close();
-    };
-    ipcMain.on("ow3:close-ready", ready);
-    const timer = setTimeout(close, CLOSE_GRACE_MS);
-    win.webContents.send("ow3:closing");
-  });
+  // A close is the page's to answer first: a match asks "Exit Program?", and a LAN player says
+  // goodbye (electron/windowClose.mjs).
+  holdClose(win, { ipc: ipcMain, graceMs: CLOSE_GRACE_MS, sure: () => quitting });
   // Holding a close cancels a QUIT that was closing it (Electron aborts `app.quit()` when a
   // window refuses to close), so a quit that met the hold is asked for again once it is through.
   win.on("closed", () => {
@@ -555,7 +570,7 @@ function macMenu() {
   ]);
 }
 
-/** How long a window close waits for the page to say goodbye to its game (ours). The page
+/** How long a window close waits for the page's answer (ours; electron/windowClose.mjs). The page
  *  answers the moment it is done, so this is only ever reached by a page that is hung — and the
  *  goodbye now includes writing the match's replay (MapViewerScene.closeForShutdown), which on
  *  a long game is encoding and an IPC write, so a second was too tight. */
@@ -803,10 +818,8 @@ app.whenReady().then(async () => {
   appIpc.handle("ow3:vsync-set", (_event, on) => { writeSettings({ vsync: on === true }); });
   // …and the restart that applies it. Vsync is a launch switch (see VSYNC above), so the Options
   // screen offers to relaunch rather than make the player quit and start the game again. `quit`,
-  // not `exit`, so `will-quit` still closes the relay cleanly and the new process finds the port
-  // free. An AppImage's `execPath` is inside its own squashfs mount, which is gone the moment this
-  // process exits, so there the file the player launched (`APPIMAGE`, set by its runtime) is what
-  // is started again.
+  // not `exit`, so `will-quit` still closes the relay cleanly and frees the port the new process
+  // waits for.
   // The no-WebGL screen (src/ui/noWebgl.ts): what the page found and what the SHELL knows about
   // the GPU, written into `.logs/` through the one log writer (so it is swept with the rest) —
   // that file is what a player with a broken driver sends to get it looked at. Returns where it
@@ -856,7 +869,7 @@ app.whenReady().then(async () => {
     if (RENDERER === "experimental" && readSettings().rendererTrial === true) writeSettings({ rendererTrial: false });
   });
   appIpc.handle("ow3:relaunch", () => {
-    app.relaunch(process.env.APPIMAGE ? { execPath: process.env.APPIMAGE, args: process.argv.slice(1) } : {});
+    relaunchWith(process.argv.slice(1));
     app.quit();
   });
   // Asked by a page that has just started listening. The push below only fires when the SET

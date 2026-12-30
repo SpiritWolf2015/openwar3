@@ -175,6 +175,40 @@ focused (Tab / Shift+Tab, or a click on a grid icon). Ctrl bends both halves of 
 
 ---
 
+## Rally points
+
+A building's rally is a ROUTE of one or more flags (`RallyPoint`, `rallyLegs` in
+[`src/sim/world.ts`](../src/sim/world.ts)). A plain click takes the route down and plants one flag;
+a SHIFT-click plants one more behind those standing. Every way in goes through
+`RtsController.plantRally`: a right-click in the world or on the minimap, the Set Rally Point
+button (which shift keeps armed), and a hero's portrait: a right-click on it, or a left-click with the
+button armed, with shift as on the map (a selected unit's icon takes the armed click too).
+
+- **The way out is the FIRST flag's.** A unit comes out at the corner of the building nearest it
+  (`rallyAim`, `trainSpawnSpot`), then walks to the rest in the order they were planted. With no
+  flag, or one on the building itself, it comes out at the default corner and stands there.
+- **A flag goes on a THING, not under it**: a unit, a tree, a Gold Mine, or a building, ours and
+  anybody's. The reticle below says the same of the real client: Set Rally Point tints over "our
+  unit, our building, Gold Mine". The flag stands at a building's own `Overhead Ref`
+  (`overheadOf`), whatever part of it was clicked, and what is trained walks up to the nearest side.
+- **A worker's route of trees and mines is a list of JOBS.** It chops the first tree until it falls,
+  then the next, and digs a mine until it is empty before going on (`leaveNode`). One already gone is
+  passed over; what the worker carries goes home first, unless lumber can go on filling at the next
+  tree. A flagged tree behind others has a way cut to it first. A Wisp never fells a tree, so it stays
+  at its first. After the last flag it is an ordinary worker again: the nearest tree, or idle at a mine. An
+  order shift-queued on the way comes before the rest of the route, and a queued Stop, Hold or harvest
+  replaces it. Anybody else walks up to a tree or a mine and goes on.
+- **A unit on the LAST flag is followed, and that is a state, not an order** (`SimUnit.escortId`).
+  The unit fights what comes near it and casts what it has on autocast, on the way there as well as
+  beside its leader, and goes back to him afterwards; it lets a chase go on an idle unit's leash. Any
+  order given to it ends that. An ORDERED follow is unchanged: it looks for a fight only once it has
+  caught up. A unit in the middle of a route is caught up with and then left; one that died leaves its
+  last spot.
+- The route crosses the wire to its owner's side alone, and `tools/tests/sim-rally-queue-test.cjs`
+  walks it.
+
+---
+
 ## The armed reticle's colour
 
 The reticle an armed order wears says **whether this order may take what is under it**, and not

@@ -432,7 +432,7 @@ function worldAt(hp) {
     altModel: false, spawning: 0, constructing: 0, repair: null, inMine: false,
     insideBuild: false, inBurrow: false, devouredBy: 0, vanished: false, invisible: false,
     ethereal: false, hp, maxHp: 420, mana: 0, maxMana: 0, armor: 2, bonusArmor: 0,
-    bonusDamage: 0, invulnerable: false, weapon: null, swingWeapon: null, level: 0, xp: 0,
+    bonusDamage: 0, invulnerable: false, weapon: null, weapons: [], swingWeapon: null, level: 0, xp: 0,
     skillPoints: 0, str: 0, agi: 0, int: 0, bonusStr: 0, bonusAgi: 0, bonusInt: 0,
     worker: null, building: null, abilities: [], buffs: [], inventory: [], garrison: [],
     garrisonCap: 0, isSummon: false, summonLeft: 0, summonMax: 0, raisedBy: "", isIllusion: false,
@@ -446,6 +446,8 @@ function worldAt(hp) {
     ringSlot: 0, altFormLeft: 0, attackUpgrade: 0, armorUpgrade: 0, casterUpgrade: 0, armorType: "medium",
     hexForm: "", uprooted: false, morphT: 0, portalLeft: 0, immolation: "", asleep: false,
     swingFollowThrough: false, hidden: false, swingSpell: false, mercenary: false, foodFree: false,
+    timedLifeBuff: "", stunned: false, silenced: false, hexed: false, disarmed: false, webbed: false,
+    magicImmune: false, locust: false, mechanical: false, isPeon: false, sapper: false, ancient: false,
   };
   return { units: new Map([[1, u]]), mines: new Map(), items: new Map(), timeOfDay: 12, dawnDusk: true, stashOf: () => ({ gold: 500, lumber: 150 }) };
 }
@@ -940,14 +942,31 @@ console.log("\nspell fx ride due broadcasts, filtered per recipient, and never r
   await tick();
   check("a flushed burst never plays twice", peerLink.latest()?.fx.effects, []);
 
+  // What a blow, a gun and an axe sound like, a tree's wobble, a rune's glow and a Mirror Image's
+  // missiles happen in the HOST's sim alone: with no lane of their own, a match played alone (whose
+  // rules run as a host on their own thread) was fought in silence.
+  fxThisTick.push(
+    { ...EMPTY_FX, noises: [{ k: "swing", id: 7, x: 100, y: 100 }], treeHits: [{ x: 90, y: 90 }] },
+    { ...EMPTY_FX, noises: [{ k: "hit", weapon: "MetalMediumSlice", armor: "Flesh", x: 110, y: 100 }, { k: "hit", weapon: "AxeMediumChop", armor: "Wood", x: 900, y: 900 }],
+      pickups: [{ unitId: 7, art: "a.mdx", soundLabel: "", x: 100, y: 100 }], mirrors: [{ art: "m.mdx", sx: 900, sy: 900, tx: 950, ty: 900, flight: 0.5, casterId: 7 }] },
+  );
+  hostLink.tickHost(0.005, worldAt(420), fxSources, 5);
+  hostLink.tickHost(0.05, worldAt(420), fxSources, 6);
+  await tick();
+  {
+    const fx = peerLink.latest()?.fx;
+    check("the sounds of both ticks cross, the ones beyond its eyes withheld", fx.noises.map((n) => `${n.k} ${n.x}`), ["swing 100", "hit 110"]);
+    check("…and so do a tree's wobble, a pickup, and not the far missile", [fx.treeHits.length, fx.pickups.length, fx.mirrors.length], [1, 1, 0]);
+  }
+
   // #201: an effect stamped with its CASTER's side reaches that side through fog (an Inferno
   // Stone meteor thrown past night sight), and still not the other side's eyes.
   fxThisTick.push(
     { ...EMPTY_FX, effects: [{ art: "InfernalBirth.mdx", x: 900, y: 900, targetId: 0, z: 0, team: 1 }] },
     { ...EMPTY_FX, effects: [{ art: "EnemyMeteor.mdx", x: 900, y: 900, targetId: 0, z: 0, team: 0 }] },
   );
-  hostLink.tickHost(0.005, worldAt(420), fxSources, 5);
-  hostLink.tickHost(0.05, worldAt(420), fxSources, 6);
+  hostLink.tickHost(0.005, worldAt(420), fxSources, 9);
+  hostLink.tickHost(0.05, worldAt(420), fxSources, 10);
   await tick();
   check("a burst stamped with this recipient's team crosses its fog; the other side's does not",
     peerLink.latest()?.fx.effects.map((e) => e.art), ["InfernalBirth.mdx"]);
@@ -1048,6 +1067,8 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
     ],
     built: [{ buildingId: 5, owner: 1 }, { buildingId: 6, owner: 0 }],
     researched: [{ buildingId: 5, upgradeId: "Rhme", level: 1, owner: 0 }],
+    upgraded: [{ buildingId: 7, to: "hkee", owner: 1 }, { buildingId: 8, to: "hatw", owner: 0 }],
+    trained: [{ owner: 1, unitId: "hfoo", x: 9000, y: 0 }, { owner: 0, unitId: "hkni", x: 0, y: 0 }],
     // An enemy hero's nova is anybody's who can SEE it: one in view, one in the dark.
     levelUps: [{ unitId: 30, level: 2, x: 100, y: 0 }, { unitId: 31, level: 2, x: 9000, y: 0 }],
     possessed: [],
@@ -1056,7 +1077,7 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
     ...sources,
     viewers: () => [{ player: 0, viewer: seer }, { player: 1, viewer: eyes }],
     drainFelledTrees: () => felledQ.shift() ?? [],
-    drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], levelUps: [], possessed: [] },
+    drainNotices: () => noticesQ.shift() ?? { alerts: [], built: [], researched: [], upgraded: [], trained: [], levelUps: [], possessed: [] },
     coAllied: () => false,
   };
   hostLink.tickHost(1 / 20, worldAt(420), src, 1);
@@ -1065,6 +1086,7 @@ console.log("a felled tree waits for the recipient's eyes; a notice goes to whos
   const n = peerLink.takeNotices();
   check("an enemy's alert is not its news", n.alerts.map((a) => a.player), [1]);
   check("…nor an enemy's finished building or research", [n.built.map((c) => c.buildingId), n.researched], [[5], []]);
+  check("its own Keep is, and its own Footman, wherever they are", [n.upgraded.map((c) => c.to), n.trained.map((t) => t.unitId)], [["hkee"], ["hfoo"]]);
   check("a level-up nova is seen where there are eyes on it", n.levelUps.map((l) => l.unitId), [30]);
   sightEdge = 10000; // it walks up to the stump
   hostLink.tickHost(1 / 20, worldAt(420), src, 2);
