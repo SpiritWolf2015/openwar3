@@ -6,10 +6,11 @@
 那一组开始。给贡献者的长期指引在 [`CONTRIBUTING.md`](../../CONTRIBUTING.md)，长版在
 [`AGENTS.md`](../../AGENTS.md)。
 
-有三个文件**不是**当前代码的 how-it-works 参考：
+有四个文件**不是**当前代码的 how-it-works 参考：
 [`abilities-audit.md`](abilities-audit.md) 是生成的（不要手改），
 [`phase7-triggers-jass-plan.md`](phase7-triggers-jass-plan.md) 和
-[`perf-research.md`](perf-research.md) 分别是一份设计记录和一次测量工作的记录。
+[`sim-kernel-plan.md`](sim-kernel-plan.md) 是设计记录，
+[`perf-research.md`](perf-research.md) 是一次测量工作的记录。
 下面它们的条目也这么说。
 
 ## 数据、格式与安装
@@ -55,6 +56,9 @@
 - [`pause.md`](pause.md) —— "暂停"意味着什么、谁可以暂停、以及一局暂停的游戏长什么样。
 - [`save-games.md`](save-games.md) —— 单人游戏存档（`.o3s`）。
 - [`replays.md`](replays.md) —— 录像的录制与观看，包括回到过去。
+- [`rules-thread.md`](rules-thread.md) —— 一个人玩的对局把规则放进 worker 里跑，以及一个 LAN 客户端的屏幕需要从中拿到什么。
+- [`sim-kernel.md`](sim-kernel.md) —— 寻路器内层循环的 Rust/WebAssembly 移植，以及让它成为一次移植的 exactness 规则。
+- [`sim-kernel-plan.md`](sim-kernel-plan.md) —— sim 内核最初的分阶段计划。一份设计记录：已落地的阶段写在 `sim-kernel.md`。
 
 ## 触发器与 JASS
 

@@ -27,15 +27,29 @@ OUT_OF_TIMEOUTS                 "Out of pause timeouts",
 
 从那一块里落出四件事，四件都已实现：
 
-1. **一个按钮，两个标题。** `EscMenuMainPanel.fdf`
+1. **一个槽位，两个按钮。** `EscMenuMainPanel.fdf`
    恰好声明一个 `PauseButton`，
    带 `Text "KEY_PAUSE_GAME"` 和
-   `ControlShortcutKey "KEY_PAUSE_GAME_SHORTCUT"`。
-   文件里任何地方都没有第二个控件，
-   而 `KEY_RESUME_GAME` 带**同一个**加速字母
-   —— 于是引擎原地替换标题。
-   `EscMenu.captionPause` 在经 `rootFrame` 的路上
-   改写这个 key，把两者留给字符串表去本地化。
+   `ControlShortcutKey "KEY_PAUSE_GAME_SHORTCUT"`，
+   而 `KEY_RESUME_GAME` 带**同一个**加速字母，
+   于是两者共用面板上的一个位置。
+   它们**不**共用一个功能。
+   一个玩家的暂停开着时，
+   `resumeButton`（escMenu.ts）把这个 frame
+   变成一个带自己 handler 的 `ResumeButton`：
+   Pause Game 只管停下对局、
+   Resume Game 只管启动它。
+   当成一个开关时，两个玩家几乎同时按 Resume
+   会把对局又停下：第一次按下已经启动了它，
+   于是第二次把它切了回去。
+   对局已经回答过的一次按下在这里、
+   也在 host 上被忽略。
+   若另一个玩家在菜单开着时停下或启动对局，
+   按钮在原地被换掉（`EscMenu.syncPause`），
+   且新的那个在一秒内是死的
+   （`PAUSE_SWAP_GUARD_MS`），
+   于是对准旧按钮的一次点击
+   落不到它的反面身上。
 2. **暂停被计数，且它们叫 TIMEOUTS。**
    每玩家每局三次。只有暂停花掉一次；恢复免费。
 3. **任何人都可以恢复。** `RESUME_GAME_NOTIFY`
@@ -134,8 +148,26 @@ Warhammer: Eternal Strife 在 0.01 s 调
 只在每个玩家都输入了想要的种族时才解除。
 当 HUD 的按键处理器在 `game-paused` 处返回时，
 那张地图根本启动不了
-（`GameHud.onKey`，以及手柄按钮的
-`acceptsInput(true)`）。
+（`GameHud.mayTalk`，由 Enter 和手柄的按钮询问）。
+
+**盖在一个对话框上也可以**（开发者的要求）：
+F10 菜单、Allies、Chat、Quest Log、
+脚本自己的对话框、"Victory!"。
+聊天行开着时它抢在对话框之前回答
+Enter、Escape 和 Tab，
+于是 Escape 把行收起、把面板留着。
+只有盖在对局上的 **GLUE** 框
+（热键编辑器、保存回放提示、一次更新）
+才把 Enter 留给自己。
+
+**一个对话框会清空手上的东西。**
+鼠标在世界里正做的任何事
+在对话框立着期间都被取消：
+正拿着的物品、瞄准中的法术或命令、
+光标上的建筑、一个选择框
+（`MapViewerScene.emptyHand`，
+由 `anyModalOpen` 每帧询问）。
+它不会因此下达任何命令。
 
 一个面板自己的键仍然**关闭**它
 —— `togglePanel` 在查名单之前测这个，
@@ -228,7 +260,7 @@ jassbot 的 `TriggerSleepAction` 注记说，
 所以当 `scriptPaused` 是**唯一**撑住世界的东西时
 （没有面板或对话框、没有玩家 timeout、
 没有断掉的线路、不是暂停的回放），
-`advanceSim` 以整 `SIM_DT` 量子
+`advanceSim` 以整步量子
 喂 `Interpreter.advanceWaitsOnly`：
 停着的线程靠近它们的唤醒时刻，
 `rt.gameTime` 和每个计时器原地不动。

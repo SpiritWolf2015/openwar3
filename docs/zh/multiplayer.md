@@ -124,7 +124,7 @@ Electron 二进制拉下来）。它在 Railway 项目 `openwar3` 里以**三个
 | `openwar3-asia` | 东南亚，新加坡（`asia-southeast1-eqsg3a`） | `openwar3-asia.up.railway.app` |
 
 它们的设置声明在 **`.railway/railway.ts`** —— Railway 的基础设施即代码，基于 `railway` 开发依赖
-编写，每个服务一次 `relay(name, region)`，其余完全相同：GitHub 源、Root Directory 为 `/server`、
+编写，每个服务一次 `relay(name, region)`，其余完全相同：GitHub 源（分支 `relay-release`）、Root Directory 为 `/server`、
 Railpack、`node relay.mjs`、**一个**副本、失败时重启、关闭休眠、`PORT=8787`（每个生成的域名都指向
 该端口；IaC 不管理生成的域名），以及 `watchPatterns: ["/server/**"]`。
 
@@ -143,9 +143,15 @@ plan 会如实指出。没有 `railway.json`：Config as Code 已废弃（读到
 - **一个副本。** 房间表在内存里（`rooms.mjs`）。Railway 随机负载均衡后面的两个副本就是两份游戏
   列表，被分到不同副本上的玩家永远看不到彼此。
 - **一次部署会结束其上的每一局游戏。** 房间不会在重启后存活，而 socket 断开的主机会关闭它的房间。
-  watch pattern 让普通的 `main` push 不会触发重新部署；`server/` 下的改动仍会触发 ——
-  `rooms.mjs` 里的 `PROTOCOL_VERSION` 升级必须如此，因为版本号不符的客户端会在握手处被拒绝
-  （并显示 "(offline)" 那一行）。
+  于是它随一次 **RELEASE** 上线，绝不随 push 到 `main`：Railway 跟随分支
+  `relay-release`，只有 `.github/workflows/servers-release.yml` 会动它，
+  内容是已发布 tag 时的 `server/`（绝不要手工 push 到那个分支）。
+  watch pattern 随后跳过一次没动过那个文件夹的发行版。
+  `rooms.mjs` 里的 `PROTOCOL_VERSION` 升级就这样
+  与说它的客户端一起到达服务器；在那之前
+  从 `main` 构建的会在握手处被拒绝、显示 "(offline)" 那一行。
+  要部署或回退到某个发行版：
+  `gh workflow run servers-release.yml -f tag=vX.Y.Z -f service=relay`。
 - **花的是带宽，不是 CPU。** 它不做任何模拟；只把主机发来的每份快照转发给每个没有
   [直连](#direct-links-webrtc) 的其他玩家，而 Railway 按出流量计费（$0.05/GB）。链路一旦建立，
   该玩家的对局流量就完全不再经过它。一份快照在线路上约每单位 190 字节
@@ -179,6 +185,18 @@ plan 会如实指出。没有 `railway.json`：Config as Code 已废弃（读到
 三分之一。用替身服务器实测，Echo Isles 开局平均每份载荷约 1.9 KB：60 Hz 下每玩家约
 0.9 Mbit/s，现在是它的三分之一。门限上还得加个 epsilon：三次 1/60 的 sim 步长在浮点下求和
 会比 1/20 差一丝，于是悄悄变成了 15 Hz。
+
+自 `src/game/simRate.ts` 起，
+**主机**的规则也每秒走 20 次，一步一份快照。
+一个**客户端**走 60（`CLIENT_HZ`）：
+它那一步不跑任何规则，
+只老化时钟、滑行记录。
+在 Echo Isles 上用两个真实客户端实测，
+一个行走单位的绘制速度起伏
+与主机还在 60 时一样大
+（标准差 22，主机是 17–26 单位/s；
+客户端 14–17 对 16–20），
+而一条命令出现在屏上仍是同样的 13–97 ms。
 
 让 20 Hz **看起来**不像 20 Hz 的，是客户端的 `PoseInterpolator`（`src/game/poseInterp.ts`）。
 它取代的 glide 方案会在每次到达时从当前绘制姿态重开一段，并按主机时间差跑完 —— 但到达并不均匀
@@ -304,6 +322,46 @@ key 合并它们的房间，并在你加入时提升正确的连接。所以发�
 双应用跑法踩过的坑：推送在集合**变化**时触发，而游戏在 LAN 界面打开时才订阅 —— 远晚于
 beacon 找到早已在跑的那台机器。只订阅会让一台始终在的机器一直不被提及，直到它退出再回来，
 所以 `onServersFound` 既订阅也主动查询。
+
+### 一台机器上的两个窗口
+
+`pnpm app:lan`（先 `pnpm build`）
+并排打开两个小的桌面应用窗口，
+玩家 1 和 2，供一个人测多人
+（[`tools/lan-test/`](../../tools/lan-test/start.mjs)）。
+在一个里开房、从另一个加入：
+beacon 已经把这局游戏放进了它的列表。
+它们是真正的外壳，只对它们做了五件事：
+
+- **模拟 ping**，不给就是 100 ms
+  （`pnpm app:lan 250`，`0` 为不模拟）。
+  两边各自把**要发的**东西
+  按其中一半、按顺序压住，
+  直连和中继都一样。
+  一局对局左下角的条显示实测结果。
+- **只有 LAN。** OpenWar3 服务器在那里不解析，
+  于是一局测试游戏永不被列给玩家。
+- **内存上限**，每窗口 5 GB（`--memory=8`）：
+  超过之后那个窗口被关掉并说明原因。
+- **各自的数据目录**，
+  `.lan-test/player1` 和 `player2`
+  （git-ignored；删掉即重置）。
+  队伍色血条和 Grid 热键每次启动都重设。
+- **一次只听得见一个**，前面那个。
+
+`--debug-port=9700` 把 DevTools 放在 9701 和 9702，
+其它任何标志都交给 Electron：
+`--ozone-platform=headless --mute-audio`
+是屏上什么都没有的那一对。
+
+它第一次用就发现
+一个谁也够不到的服务器每四秒被拨**两倍**那么多次：
+一次被拒的 socket 同时以 error 和 close 收尾，
+而 `LanLobby.dial` 对两者都答以重试。
+没有外网时这在一分半里吃掉一台机器的全部内存。
+现在一次拨号只留一次重试，
+且 `WebSocketTransport` 只报告
+一条已经建成的连接的丢失（`lobby-test.cjs`）。
 
 ### 直连（WebRTC）
 
@@ -446,10 +504,24 @@ ping 探测也随之改变：**客户端**只探测主机，因为每条指令�
 <a id="a-player-who-drops"></a>
 
 离开一局有两种方式，且是刻意区分的。**主动选择**离开的玩家 —— Quit、End Game、Exit Program、
-关窗口或标签页、Alt+F4 —— 走时说 `leave`，立即消失：`peer-leave`、地图自己的
+标签页关闭 —— 走时说 `leave`，立即消失：`peer-leave`、地图自己的
 `EVENT_PLAYER_LEAVE`，1v1 里还有对方的胜利。关窗口会被桌面外壳扣住，直到页面把话说完
-（`ow3native.onClosing`，`CLOSE_GRACE_MS`），浏览器标签页则在 `pagehide` 里连同整个
+（`ow3native.onClosing`，`CLOSE_GRACE_MS`）—— 在直连上，这要等回放顺那条链路走完才算数，
+于是 `DirectChannel.close` 回一个 promise、正在关闭的窗口等它：
+一个 LAN 主机的中继随它的窗口一起死，
+丢在那儿的告别会告诉赢了 1v1 的那位玩家"你掉线了"；
+Exit Program 向外壳要那次关闭（`ow3native.exit`），
+因为页面自己的 `window.close()` 会销毁它且没有 `close` 事件
+—— 而浏览器标签页在 `pagehide` 里连同整个
 `LanLobby.close()` 一起说 —— 从那里只发一个裸 `leave` 会随页面一起丢失，房间听到的是 drop。
+Alt+F4 和标题栏的 X 还不算一次选择：
+对局中桌面应用会弹出游戏自己的 Exit Program 框，
+窗口一直留到它的 Exit Program 按钮被按下
+（`electron/windowClose.mjs`、`MapViewerScene.askExitProgram`）。
+这两者无法区分，因为窗口管理器把 Alt+F4 留给自己、
+只交给应用一个 `close`。不在对局中时窗口就直接关，
+应用自己在退出时（一次更新、一次重新启动、一份更新的副本）也一样。
+
 **连接**断掉的玩家（崩溃、断电、wifi）什么也没说，中继保留其席位（`peer-drop`）。
 
 **所有人等十秒。** 主机用 WC3 自带的
@@ -459,6 +531,40 @@ ping 探测也随之改变：**客户端**只探测主机，因为每条指令�
 （开发者的决定：不必让任何人做决定），`MapViewerScene.WAIT_FOR_DROPPED_S` 是开发者定的数；
 它的职责是让 wifi 图标闪一闪。掉线的客户端同时在 "Waiting for host..." 后面重拨
 `REJOIN_PATIENCE_MS` —— 从前只给一次重拨，两秒的抖动就丢掉了一局。
+
+**主机走了，留下的人赢**，崩溃与主动退出一样
+（开发者的规则）。在共享服务器上由中继说明
+（`room-closed`）。一局 LAN 游戏的中继跑在主机自己的游戏里、
+随它一起死，于是那里得由客户端自己下结论：
+
+- **线路关闭、且整整 `REJOIN_PATIENCE_MS` 内没人应答**：
+  `LanLobby.hostIsGone`。
+  知道这个服务器属于主机，
+  靠它 `hello` 里的 `HostInfo`，共享的那个不发它。
+  它应答了却没有那个房间时也一样：
+  主机把他们的游戏又开了一次。
+  两种应答**不是**胜利、仍是
+  "You were disconnected."：
+  主机的机器拒绝重连（它在，且放我们走的），
+  以及这台机器已不在网络上（`navigator.onLine`）。
+- **什么都没关、主机只是不说话了**：
+  没电、被拔的网线、一个冻住的游戏。
+  对局从前会永远停在那里。
+  探测（`MatchLink.tickPing`）现在按真实秒走、
+  且穿过一次暂停，于是沉默有了含义：
+  `HOST_QUIET_S`（5 s）之后
+  `MapViewerScene.watchHost`
+  在同一个面板后面停下对局并再拨一次
+  （`hostSilent`）。一次重拨只等 `DIAL_MS`、
+  不再多等，因为一台没电的机器从不拒绝拨号。
+  若服务器放我们回去、主机仍十秒不说话，
+  那只是它的游戏挂了，也一样判它走了。
+  一个在此之前的主机说它的探测随世界一起停
+  （里面没有 `beat`），它的沉默不被评判。
+
+客户端无法区分的，是两台机器都活着时
+中间某处被割断的 LAN 网线：
+此时各自看见对方离开，且各自被判赢。
 
 **归零时怎么答，取决于该玩家是否还有一方在场上**（`hasAllyPlaying`）：
 
@@ -620,7 +726,7 @@ Risk Europe（Lua：26 行 board、其后续更新、倒计时、共享与私有
 
 | 阶段 | 状态 | 备注 |
 |---|---|---|
-| A —— 时间步与身份 | **完成** | 固定 60 Hz 步长、`.doo` 顺序 id、种子来自大厅 |
+| A —— 时间步与身份 | **完成** | 固定步长（那时 60 Hz、现在 20）、`.doo` 顺序 id、种子来自大厅 |
 | 中继 + 传输 + LAN 大厅 | **完成** | 房间、发现、加入、名册 |
 | 选图 + Start | **完成** | 创建界面、地图摘要、`start` 握手、两个客户端进入 |
 | B —— 剖分 `rts.ts` | **完成** | 权威拆为 `authority`/`formations`/`placement`/`simView`，四者均可独立编译；`rts.ts` 5 382 → 4 227 |
@@ -736,7 +842,7 @@ JASS 钩子块之外的一切都是读，除 `initStash` 和 `setPathStamp` 这�
 
 *单位类型元数据住在渲染 `Entry` 上*曾被当作无头权威的隐患提出。基本上不成问题：`SimUnit`
 本就带 `typeId` 和 `race`，所以权威从来不需要 `Entry`。剩下的 `byId.get(id).typeId` 查找全在
-`playImpacts` 里，那是客户端音效，而且放在 `Entry` 上**更好** —— 一个刚死的单位在死亡音效
+`takeNoises` 里，它只给声音命名，而且放在 `Entry` 上**更好** —— 一个刚死的单位在死亡音效
 播放时仍有渲染记录，却已经从 `sim.units` 里消失了。
 
 Phase C 完成：全部十一种玩家动作都经 `RtsController.execute`，而 `Command`
@@ -756,9 +862,6 @@ Phase C 完成：全部十一种玩家动作都经 `RtsController.execute`，而
 
 **刻意推迟**，并附上理由，免得有人重新推导一遍：
 
-- **渲染插值。** `rts.ts` 把 sim 位置直接推到模型实例上，所以 sim 速率**就是**动画速率 ——
-  因此是 60 Hz 而非更低的 net rate。给同步循环做插值能允许 20–30 Hz 并降低每局开房的 CPU，
-  但那是对一个 4 900 行文件的真重构，且没有任何东西被它卡住。
 - **超越函数的确定性。** [`src/sim/`](../../src/sim/) 里约 146 处
   `Math.hypot`/`atan2`/`sin`/`cos` 调用在不同 JS 引擎间并非逐位一致。这里无关紧要 ——
   只有一台机器在模拟。只有哪天想要跨机器回放校验时它才会重新浮出水面。
@@ -773,7 +876,7 @@ Phase C 完成：全部十一种玩家动作都经 `RtsController.execute`，而
 与拓扑无关地需要，顺带也买到了回放。落地的东西，以及发现的坑：
 
 1. **固定时间步。** [`src/render/mapViewer.ts`](../../src/render/mapViewer.ts) 现在累积并整步
-   消费 `SIM_DT`（1/60），用 `simTick` 计数 —— 指令所附带的数字就是它。这取代了旧的
+   消费整步（那时 1/60 s、现在 1/20 s），用 `simTick` 计数 —— 指令所附带的数字就是它。这取代了旧的
    `Math.min(dt, 50)` 钳制（议题 #24）。`MAX_STEPS_PER_FRAME` 给追赶设上限，免得一次卡顿
    滚雪球。[`src/sim/world.ts`](../../src/sim/world.ts):28 自写下起就*声称*是固定时间步；
    直到这次它一直只是愿景。

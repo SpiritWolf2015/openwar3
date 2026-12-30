@@ -712,7 +712,7 @@ Orc Burrow 四个（`Abun`）
 把 Tree of Life 集结到它自己的矿上
 是标准暗夜开局，
 而执行它的调用方
-（`applyRally`）
+（`SimWorld.sendToRally`）
 不知道它拿着谁的工人。
 `issueHarvest`
 刻意拒绝一座被缠的矿

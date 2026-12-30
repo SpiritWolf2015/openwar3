@@ -34,7 +34,8 @@
 我们的相同，
 且引擎本就为它而建
 （docs/multiplayer.md Phase A）：
-sim 以整 1/60 s 步前进（`simTick`）、
+sim 以整步前进、每秒 20 步
+（`simTick`、`src/game/simRate.ts`），
 每次掷骰来自一条带种子的流、
 id 来自地图而非加载顺序、
 且任何座位采取的每个动作
@@ -278,6 +279,13 @@ edition 与补丁等级。
 于是对它的一次改动
 从不重新部署一个中继、
 弄掉一个大厅）。
+它随一次 **RELEASE** 上线、而不是随 push 到 `main`：
+Railway 跟随分支 `replays-release`，
+只有 `.github/workflows/servers-release.yml` 会动它，
+内容是已发布 tag 时的那个文件夹。
+绝不要手工 push 到该分支；
+要部署或回退到某个发行版，
+`gh workflow run servers-release.yml -f tag=vX.Y.Z -f service=replays`。
 它把回放归档进该项目私有的
 bucket `replays`（Amsterdam）
 为 `replays/<到达日>/<install id>_<version>_<random>.o3r`，
@@ -385,7 +393,7 @@ bucket **KEY**
 而很后来的 OpenWar3
 可能不能精确重模拟一份老回放。
 所以每一游戏秒
-（`STATE_EVERY`，我们的）
+（`STATE_SECONDS`，我们的）
 记录器还写下这局**看起来**什么样
 （`StateTracker`）：
 每单位
@@ -464,7 +472,7 @@ Local Storage ——
 丢掉其数据通道仍排队的东西，
 于是每当通道是直连时、
 挂断前的最后消息会丢。
-`DirectLinks.close` 现在
+`DirectChannel.close` 现在
 在拆掉它们之前
 等通道排空
 （`DRAIN_MS`，
@@ -938,11 +946,32 @@ Save Replay 在某个名字下留一份拷贝、
 —— View Replay 是空列表、
 计分界面没有 Save Replay 按钮。
 
+## 它被记录时的速率
+
+一局对局每秒跑 20 次规则，
+而一份回放按它被**记录**时的速率播放：
+头里的 `simHz`。
+没有这个字段的文件是在每局都跑 60 时做的，
+就按 60 播放
+—— 它的命令盖着步号，
+而第 3 000 步在另一个速率下是另一个时刻。
+于是凡以步计数的都从**回放自己**的速率推导，
+绝不从构建的：
+每 `CHECK_SECONDS`（10）一次状态检查、
+每 `STATE_SECONDS` 一份开发者状态、
+每 `KEYFRAME_SECONDS`（30）一个 keyframe、
+面板的时钟和它的 seek。
+回放服务也读 `simHz` 来算文件时长。
+在 Echo Isles 上实机验证，
+两个 Insane 电脑、20 Hz 下 8:20：
+50 次状态检查全过，
+seek 到 35 %、80 % 和 10 %
+都落在同一局对局上。
+
 ## 不在手机上
 
 Android 应用里一局单人对局不被记录：
-它的 sim 以 20 Hz 跑、
-每步切片到若干帧上，
+它 sim 的每步都切片到若干帧上，
 而落在两次切片之间的一个输入
 在一个回放能把它放回去的步里
 没有位置

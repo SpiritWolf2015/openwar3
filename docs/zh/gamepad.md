@@ -130,62 +130,6 @@ Triangle 是空格、Start 是 Enter
 也给它一个 `.pad-hover` 孪生。
 一次可信的鼠标移动把虚拟光标收起。
 
-## 被锁定的鼠标（桌面应用里的全屏对局）
-
-同一个画出来的光标，
-正是桌面应用全屏对局期间**鼠标**所驱动的
-（[`src/ui/mouseConfine.ts`](../../src/ui/mouseConfine.ts)）。
-Warcraft III 在全屏时把指针限制在自己的屏幕内，
-这正是往边缘一甩会停在边缘滚动带里的原因。
-页面限制不了 OS 指针，
-于是它把指针**锁**住（Pointer Lock）
-并在这里画光标，
-由移动增量挪动、钳制到窗口内。
-每个可信鼠标事件在 window 的捕获阶段被拦住，
-并经 `virtualMouse` 在画出的那个点重放，
-带着它的修饰键和点击计数。
-那些重放是不可信的，
-于是它们跑在 `relayingMouse`
-（`ui/inputSource.ts`）里，
-而重放的输入轨迹仍写 "click"、不是 "gamepad"。
-
-锁定特有的三件事：
-
-- **锁定下 pointer capture 被拒绝**
-  （Pointer Events 规范抛 InvalidStateError），
-  于是锁定时
-  `setPointerCapture`/`releasePointerCapture`
-  什么都不做。
-  画出来的光标自己的捕获
-  （`captureEl`，从第一个按钮按下到全部抬起）
-  干这份活。
-- **Escape。** Electron 先把每个键发给
-  Chromium 的 exclusive-access manager。
-  在那里锁定下的一个 Escape 会释放锁并被吞掉，
-  于是游戏永远看不到它的 keydown。
-  keyup 确实到达。
-  一个之前没有 keydown 的 Escape keyup，
-  且发生在一次并非我们自己释放的锁之后
-  不到 1.5 s 内，
-  会把它的 keydown 重放出来。
-- **仅在被要求时：** Options → Gameplay →
-  "Confine Mouse"（两个面板上都在
-  "Disable Mouse Scroll" 旁边；
-  窄的 F10 面板上这一对是居中的一行），
-  默认关闭。
-  一个页面画出的光标只在游戏画帧时移动，
-  于是它拖在鼠标后面，
-  在 144 Hz 显示器上读起来像整个游戏变慢了。
-  那行的 tooltip 说明了这点。
-- **何时：** 仅桌面应用、
-  窗口铺满屏幕时，
-  从加载屏抬起直到对局被 dispose。
-  锁在那时请求、
-  并在每次可信 pointer 释放时再请求一次，
-  这正是 Alt+Tab 之后它回来的方式。
-  `?dev&confine` 在开发服务器的浏览器标签里
-  强制它，供经 CDP 测试。
-
 ## 配对
 
 Gamepad API 只在某个手柄的一个按钮

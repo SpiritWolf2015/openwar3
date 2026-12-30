@@ -613,6 +613,12 @@ Chimaera 的闪电攻击和 Drains
 因为 channel 可能断
 —— 见下。
 
+光束还带着它的**嗡鸣**：施法行的 `Effectsoundlooped`
+（`DrainLoop`、`SiphonManaLoop`、`AerialShacklesLoop`）
+作为 `SimLightning.loopSound` 挂在它上面，
+mapViewer 的 `updateBeamLoops`
+让它在光束绷着的整个时长里循环。
+
 ## 4. Ubersplats
 
 一张画在一个法术下的临时地面贴花

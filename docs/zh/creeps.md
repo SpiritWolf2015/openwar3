@@ -102,12 +102,12 @@ melee 地图的 138 个营地和每一种野怪技能，
 | 一个**藏着**的野怪在其营地被攻击时起身——meld 是埋伏，它把单位停在上面的 Hold Position 也是。 | Liquipedia（Hide）；维护者 | `unhideCreep`、tickCreep、`alertCamp`、`provoke`、`tickAutoMeld` |
 | **Ensnare 的网按目标挑**：AIR buff 行或 GROUND 行（`Bena`/`Beng`，由它们的 `EditorSuffix` 区分），以及为它所落在的身体**尺寸**的 Birth/Stand/Death 套。 | `[Aens] buffid1`；模型自己的动画名 | spells.ts 的 `netFx`、`bodySize`、`AbilityRegistry.domainBuff`、`sizedSeq` |
 | **Slow**（Kobold Geomancer 的 `ACsw`）在任何更近者之前落在营地的 **FIGHT** 上：施法者自己正在挥击的身体（走进来或对营地开火那个）、然后战斗里别的任何人、绝不落在一个已被减速的。被减速的身体随后是营地要猎的、直到 Slow 退去——"打营地"之上那一档、且它打破一个保持的 focus。 | 维护者，议题 #176 | `autocastTarget`（`campFight`）、`autocastWants`、`slowedByCreeps`、`CREEP_SLOWED_TIER` |
-| 一个野怪（和一个电脑）的自动施法**全被 ARMED**——一次一个的规则是玩家的按钮。Geomancer 跑 Slow **和** Abolish Magic；两者从不被当作刻意施法按下。Abolish Magic 只在**带时钟**的 buff 里找活：一个光环的刷新时钟不算，于是一个面对 Paladin 的营地会驱散半秒后就回来的 Devotion Aura、直到蓝没了。 | Hive 193280 post 20；议题 #176 | `SimWorld.armAutocast`、`AiCaster.armAutocasts`、`clockedBuff`、`worthDispelling` |
+| 一个野怪（和一个电脑）的自动施法**全被 ARMED**——一次一个的规则是玩家的按钮。Geomancer 跑 Slow **和** Abolish Magic；两者从不被当作刻意施法按下。Abolish Magic 只在**带时钟**的 buff 里找活：一个光环的刷新时钟不算，于是一个面对 Paladin 的营地会驱散半秒后就回来的 Devotion Aura、直到蓝没了。一个驱散不掉的燃烧也不是活：Rain of Fire 的、几种吐息的（`survivesDispel`）。 | Hive 193280 post 20；议题 #176 | `SimWorld.armAutocast`、`AiCaster.armAutocasts`、`clockedBuff`、`worthDispelling` |
 | 一个野怪**只在它营地在打时施法**；Heal 是它休息时跑的唯一自动施法。一个施法中的野怪算在打。 | （正是一个营地不 Cyclone 路人的全部理由） | `creepInFight`、`creepAggroed`、`tickAutocast`、`CreepView.engaged` |
 | **一个玩家的闲置单位**任营地自处、直到营地打起来；一个**脚本设为与野怪为敌的城镇**（Neutral Passive，关掉 `ALLIANCE_PASSIVE`）不等：它的塔和守卫对触及内任何没睡着的野怪开火。 | 在原版上玩 Founders of the North 1.24 | `leavesCampBe` |
 | ……而一个**在行军中**的野怪不算营地：在 attack-move 或 patrol 上（只有脚本会给一个 Neutral Hostile 这两者）它落下第一击之前就像任何敌人一样被捡起。 | （推断：Kobold Kingdom 的波次，它们打着时仍保持 attack-move） | `leavesCampBe` |
 | **Sleep**、call for help、牵引与返回、放置与商店通知。 | MiscGame/MiscData；creep basics | `tickCreep`、`alertCamp`、`notifyCreepsOf*` —— 见代码 |
-| 一个野怪只在其**营地安静**时才打盹：没有营地伙伴在攻击或施法（对任何敌人、不只是它自己能打的）、没有敌对者的攻击落在这个营地上、且没有成员在 `CREEP_SLEEP_CALM`（3 s）内被击中。一场战斗已结束的营地在那之后仍立刻睡。3 s 是我们的（维护者的）——没有文件陈述一个入睡延迟。 | 维护者 | `CREEP_SLEEP_CALM`、`campQuiet`、`SimUnit.struckAt`、tickCreep |
+| 一个野怪只在其**营地安静**时才打盹：没有营地伙伴在攻击或施法（对任何敌人、不只是它自己能打的）、没有敌对者的攻击落在这个营地上、且没有成员在 `CREEP_SLEEP_CALM`（3 s）内被击中。一个**已经睡着**的不会被一次只是**下令**的攻击唤醒：它照睡、Zzz 俱全，直到一击落在它或它的营地上。一场战斗已结束的营地在那之后仍立刻睡。3 s 是我们的（维护者的）——没有文件陈述一个入睡延迟。 | 维护者 | `CREEP_SLEEP_CALM`、`campQuiet`、`SimUnit.struckAt`、tickCreep |
 | **一次 attack-move 会放过一座睡着的营地**：玩家的军队既不选一个睡着的、也不吵醒营地，而对野怪本身下的一次攻击指令两者都做。一个电脑的座位除外，因为两个 AI 都用 attack-move 打野。 | 维护者（bug 报告） | `leftSleeping`、`attackMoveTarget`、`tickAttackMove` |
 | **什么是一个 CAMP**：岗位按地图**摆放**时彼此在 **26 个寻路格（832）**内链起来的野怪——`CreepCampPathingCellDistance`，不是 `CreepCallForHelp` 的 600。在 Test Area.w3x 上真实客户端把 826 外的一个 Gnoll 营地拉进与 Forest Troll 营地的战斗（每只 Gnoll 距被击的 troll 827–1002；夜里录的，但这条链是关于岗位、不是时钟的事实）。小地图的营地标记是不同的分组：同一客户端把两个营地分别标出。 | `Units\MiscData.txt`；真实 1.30.4 客户端（开发者的录像，2026-12-18） | `CREEP_CAMP_LINK`、`sameCamp`、`SimUnit.campPostX/Y` |
 | **一个营地像一 units 一样行动**：战斗里每个野怪为它的营地说话——对绕自己岗位的野怪是 originator、对**叫它**的岗位周围的野怪是 helper（于是 call 仍从不跳，议题 #55）。一个丢了目标的野怪滚到其战斗范围内下一个、而非收兵。 | Battle.net creep basics | `campFightAnchor`、`joinCampFight`、`SimUnit.campCallX/Y`、`reacquireOrStop` |
@@ -175,6 +175,13 @@ melee 地图的 138 个营地和每一种野怪技能，
 一个被 Gryphon Rider 射击的纯地面营地
 被每一下打醒、下一 tick 又睡。
 `campQuiet` 是现在的测试（表中的睡眠行）。
+
+再后来的又一份，
+"睡着的目标在被指中时、挨打之前就醒"：
+`campQuiet` 也被拿来问那些睡着的，
+于是隔着地图的一次右键
+在军队到之前很久就把营地叫了起来、Zzz 也没了。
+现在一个敌人的指令只阻止一个野怪**打盹**。
 
 helper 锚定之后，
 牵引需要一次收窄：
@@ -868,6 +875,30 @@ loader 的 footprint 作其碰撞），
   （hiveworkshop 帖说 2、
   warcraft-gym 说 Ogre Lord 是 3；
   保留帖里的 2）。
+
+## 一个被夺走的野怪就不再是野怪
+
+Charm、Scepter of Mastery、Control Magic 和 Possession
+都经**同一扇门** `SimWorld.takeUnit` 交出一个单位，
+而一个夺取单位的技能也必须经它。
+它丢掉该单位曾有的一切命令，
+排队的和进行中的一次施法都算（开发者的规则），
+而 `takeSide`（脚本的 `SetUnitOwner` 也走它）
+结束其中的那个野怪：没有岗位可走回去、没有睡眠、没有营地。
+它的**战利品**当场掉落、且只一次：
+地图自己的 `Unit000NN_DropItems` trigger
+在 `EVENT_UNIT_DEATH` 旁边也注册在
+`EVENT_UNIT_CHANGE_OWNER` 上、跑过一次就销毁自己，
+于是 `takeUnit` 抛出那个事件
+（`captureOwnerChanges`；`tools/tests/jass-change-owner-test.cjs`），
+而 `takeSide` 为一个没有脚本认领的野怪
+掷 `.doo` 的表。
+单是 `changeUnitOwner` 只改颜色、别的什么都不改。
+Charm 曾经就这么裸用它，
+于是一个被魅惑的 Troll 放开它被下令攻击的每个目标，
+却仍听一次移动。反过来，
+一个野怪魅惑的单位（`ACch`）就地进入警戒。
+`tools/tests/sim-taken-units-test.cjs`。
 
 ## 坑
 

@@ -4,10 +4,11 @@ One deep-dive per subsystem. Each file says near the top what to read it before 
 start from the group that matches your change. Standing guidance for contributors is in
 [`CONTRIBUTING.md`](../CONTRIBUTING.md) and, in long form, [`AGENTS.md`](../AGENTS.md).
 
-Three files are **not** a how-it-works reference for the current code:
-[`abilities-audit.md`](abilities-audit.md) is generated (do not hand-edit it), and
+Four files are **not** a how-it-works reference for the current code:
+[`abilities-audit.md`](abilities-audit.md) is generated (do not hand-edit it),
 [`phase7-triggers-jass-plan.md`](phase7-triggers-jass-plan.md) and
-[`perf-research.md`](perf-research.md) are records of a design and of a measurement effort.
+[`sim-kernel-plan.md`](sim-kernel-plan.md) are design records, and
+[`perf-research.md`](perf-research.md) is a record of a measurement effort.
 Their entries below say so.
 
 ## Data, formats and the install
@@ -55,6 +56,9 @@ Their entries below say so.
 - [`pause.md`](pause.md) — what "paused" means, who may pause, and what a paused game looks like.
 - [`save-games.md`](save-games.md) — saved single-player games (`.o3s`).
 - [`replays.md`](replays.md) — recording and watching replays, including going back in time.
+- [`rules-thread.md`](rules-thread.md) — a match played alone running its rules in a worker, and what a LAN client's screen needs from it.
+- [`sim-kernel.md`](sim-kernel.md) — the pathfinder's inner loop in Rust/WebAssembly, and the exactness rules that make it a port.
+- [`sim-kernel-plan.md`](sim-kernel-plan.md) — the original stage-by-stage plan for the sim kernel. A design record: the stages that landed are written up in `sim-kernel.md`.
 
 ## Triggers and JASS
 

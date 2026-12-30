@@ -43,7 +43,7 @@ runner 把"起一个实例"和"写一个文件"当作实参，
 - **帧来自一个计时器**（`src/headless/pump.ts`）：
   隐藏窗口的 `requestAnimationFrame` 会被节流或停掉。
 - **速度就是 Sim Speed 作弊的**（`setSpeedBoost`）：
-  每帧更多个固定的 1/60 s 步，绝不是更长的一步。
+  每帧更多个固定的 1/20 s 步，绝不是更长的一步。
   任何速度下打出来的都是同一局。
 - **起始按住自己抬起**，而这台机器看着它
   （`MeleeConfig.observer`）：每个座位都是一个电脑

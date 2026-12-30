@@ -27,6 +27,39 @@ Linux 更新文件命名（`app-builder-lib` 的 `getArchPrefixForUpdateFile`）
 是发布了 i386 AppImage 却没发布它的 yml：
 那样 32 位玩家就永远听不到更新。
 
+## Wayland 会话通过 X11 来玩
+
+动 [`electron/linuxDisplay.mjs`](../../electron/linuxDisplay.mjs) 之前先读本节。
+
+Electron 38 及以后在 Wayland 会话里会开一个原生 Wayland 窗口。
+一位 CachyOS/Hyprland 玩家在其中没法可靠地边缘滚屏，
+而 `--ozone-platform=x11`（XWayland）修好了它。
+于是一次被 Chromium 放到 Wayland 上的启动，
+会在有窗口之前带着那个参数把自己再启动一次。
+合成器在屏幕边缘到底做了什么不同的事，没有测过。
+
+- **必须是第二次启动。** Chromium 在主脚本运行之前就选好了平台：
+  从 `main.mjs` 里试过 `app.commandLine.appendSwitch("ozone-platform", …)`
+  和改环境变量，两者都被忽略（Electron 44）。
+  在 `.desktop` 项里加标志会漏掉所有直接跑 AppImage 的人。
+- **AppImage 是手工再启动的**（`main.mjs` 里的 `relaunchWith`），
+  绝不用 `app.relaunch`：它的 helper 从 AppImage 的挂载点运行，
+  旧进程一走挂载点就没了，于是游戏关掉后再也没回来。
+  这里任何改动都要在**构建好的** AppImage 上测。
+- **Chromium 选了什么**，就是主脚本看到的那个 `ozone-platform` 开关：
+  `wayland` 或 `x11`。Electron 18（i386 构建）在那里什么也不说，
+  反正也用 X11。
+- **不去碰它**的情况：命令行已经点名了平台（玩家的选择，
+  也是防循环的东西）、没有可用的本地 X server
+  （`DISPLAY` 未设，或它的 socket 没了），以及无头测试工具下。
+- **要保留 Wayland 窗口**：`~/.config/openwar3/settings.json` 里写
+  `"displayBackend": "wayland"`，或 `--ozone-platform=wayland`。
+  想留它的理由很具体——清晰度：合成器在分数缩放时
+  可能把 XWayland 窗口放大。
+
+这取代了 "Confine Mouse"，那个锁住指针、在页面里画光标的选项。
+它比手慢一两帧，而且没解决那位玩家的问题。
+
 ## 为什么是 Electron 18
 
 Electron 在 **18.3.15** 之后停止发布 `linux-ia32`：

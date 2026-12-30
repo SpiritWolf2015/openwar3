@@ -514,6 +514,8 @@ Echo Isles（四个种族）和 `(10)RagingStream`，后者起始位置营地清
   事件里的物品是一个**快照**：一本 tome 在捡起瞬间被消耗、一瓶药水最后一充能销毁它，于是事件排空时
   物品可能已经不在 —— 然而 `GetItemTypeId(GetManipulatedItem())`，每个"他们捡了什么"trigger 开头那行，
   仍必须工作。与 `GetDyingUnit` 的尸体同一个问题、同一个答案。
+  一个被**脚本**移除的物品（`RemoveItem`）是另一种情况：从那次调用起它的 handle 就没有类型了，
+  于是同一次捡起上的第二个 trigger 看到 0。Founders of the North 的物品套装就写在它上面。
 - **预置物品现在是 REAL 物品。** 一张地图的物品住在它的**脚本**里（`main()` → `CreateAllItems()` →
   `CreateItem`），而 `war3mapUnits.doo` 也带着它们 —— viewer 把那些渲染成静态布景（它的单位表是
   UnitData + UnitUI + **ItemData**），这就是为什么一个预置物品永远捡不起来。现在脚本赢：它的
@@ -951,6 +953,13 @@ endfunction
 > 于是那个桩 **shadowed 暴雪自己的代码** 并静默吞掉整个 GUI alliance 面（整个
 > *"Player - Make X treat Y as an Ally"* 族无非是那个 BJ 展开成 `SetPlayerAlliance`）。
 > 绝不要把 `…BJ` 名字注册成 native，除非你打算替换 blizzard.j 的那个版本。
+
+**共享经验是它自己的一项设置。** 哪些英雄能从一次击杀里学到东西，
+由 `ALLIANCE_SHARED_XP` 决定，绝不是两名玩家之间的和平
+（`SimWorld.xpSharedWith`）：GUI 的 "Ally" 两项都写，
+而一个只写 PASSIVE 的脚本只是告诉他们别打了。
+Founders of the North 的村民是与玩家和平相处的
+Neutral Passive **英雄**，他们曾在每只兔子身上分走一份。
 
 ### 两种雾 —— 它们不是同一个东西
 
@@ -1519,7 +1528,7 @@ if ( CountUnitsInGroup(udg_NagaVictoryGroup) <= 0 ) then …
 `SetCinematicScene` 的 `sceneDuration` 决定一行字幕何时撤下；脚本自己的 sleep 决定下一行
 何时到达。这两个钟必须是同一个钟 —— 而渲染钟不是。
 
-`advanceSim` 每帧至多 step `MAX_STEPS_PER_FRAME`（5 × 1/60 秒）并**丢掉余数**，
+`advanceSim` 每帧至多 step `MAX_STEPS_PER_FRAME`（十二分之一秒）并**丢掉余数**，
 于是在任何跑得长的帧上游戏时间落后墙钟且永不追上。按墙钟老化，每行字幕都早退：
 在 swiftshader 装置上（3 fps，游戏时间约慢 4×）Maiev 的九秒一行两秒就没了，
 而过场中途哪怕一次短暂下探都会被读成句子说到一半被切。面板现在被交给 sim 那一帧
